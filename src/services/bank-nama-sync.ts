@@ -138,12 +138,12 @@ export async function syncClosedWonAlpForContact(
     }
   }
 
-  // 2. Sync SalesOpportunity for active prospects or contacts with ALP > 0
-  const shouldBeInPipeline =
-    alpDecimal.gt(0) ||
-    ["Contacted", "VC 1", "VC 3", "Follow-Up", "Closed Won", "Closed Lost"].includes(
-      params.pipelineStatus
-    );
+  // 2. Sync SalesOpportunity ONLY when the contact has Estimated ALP > 0
+  const estAlpDecimal = new Decimal(params.estimatedAlp ?? 0).toDecimalPlaces(
+    2,
+    Decimal.ROUND_HALF_UP
+  );
+  const shouldBeInPipeline = estAlpDecimal.gt(0);
 
   const existingOpp = await tx.salesOpportunity.findFirst({
     where: {
@@ -153,7 +153,14 @@ export async function syncClosedWonAlpForContact(
     orderBy: { createdAt: "asc" },
   });
 
-  if (!shouldBeInPipeline) return;
+  if (!shouldBeInPipeline) {
+    if (existingOpp && existingOpp.productName === "Sinkronisasi Bank Nama") {
+      await tx.salesOpportunity.delete({ where: { id: existingOpp.id } });
+    }
+    return;
+  }
+
+  const pipelineAlpDecimal = isClosedWon && alpDecimal.gt(0) ? alpDecimal : estAlpDecimal;
 
   const mapped = BANK_STATUS_TO_SALES_STAGE[params.pipelineStatus] ?? {
     stage: "Prospect Identified",
@@ -177,8 +184,8 @@ export async function syncClosedWonAlpForContact(
       data: {
         stage: mapped.stage,
         probability: mapped.probability,
-        estimatedAnnualizedPremium: alpDecimal.toFixed(2),
-        estimatedEligibleAlp: alpDecimal.toFixed(2),
+        estimatedAnnualizedPremium: pipelineAlpDecimal.toFixed(2),
+        estimatedEligibleAlp: pipelineAlpDecimal.toFixed(2),
         lastActivityAt: new Date(),
       },
     });
@@ -190,10 +197,10 @@ export async function syncClosedWonAlpForContact(
         title: `Prospek: ${params.contactName}`,
         productName: "Sinkronisasi Bank Nama",
         stage: mapped.stage,
-        premiumAmount: alpDecimal.toFixed(2),
+        premiumAmount: pipelineAlpDecimal.toFixed(2),
         premiumFrequency: "ANNUAL",
-        estimatedAnnualizedPremium: alpDecimal.toFixed(2),
-        estimatedEligibleAlp: alpDecimal.toFixed(2),
+        estimatedAnnualizedPremium: pipelineAlpDecimal.toFixed(2),
+        estimatedEligibleAlp: pipelineAlpDecimal.toFixed(2),
         probability: mapped.probability,
         nextAction:
           mapped.stage === "Policy Inforce"
