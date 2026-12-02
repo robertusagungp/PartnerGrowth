@@ -376,6 +376,7 @@ model SalesOpportunity {
   probability                Decimal          @default(0.20) @db.Decimal(5, 2)
   probabilitySource          String           @default("STAGE_DEFAULT")
   expectedCloseDate          DateTime?
+  plannedActivityAt          DateTime?
   nextAction                 String?
   lostReason                 String?
   lastActivityAt             DateTime?

@@ -48,31 +48,49 @@ export async function PATCH(
       });
     }
 
+    const parsedPlannedAt =
+      body.plannedActivityAt === null || body.plannedActivityAt === ""
+        ? null
+        : typeof body.plannedActivityAt === "string"
+          ? new Date(
+              body.plannedActivityAt.includes("T")
+                ? body.plannedActivityAt
+                : `${body.plannedActivityAt}T02:00:00.000Z`
+            )
+          : undefined;
+
     const updatedOpp = await tx.salesOpportunity.update({
       where: { id },
       data: {
         stage: nextStage,
         probability,
+        plannedActivityAt: parsedPlannedAt,
         nextAction: body.nextAction !== undefined ? body.nextAction : undefined,
         lostReason: body.lostReason !== undefined ? body.lostReason : undefined,
         lastActivityAt: new Date(),
       },
     });
 
-    if (nextStage !== existing.stage) {
-      const bankStatus = mapSalesStageToBankStatus(nextStage);
+    if (nextStage !== existing.stage || parsedPlannedAt !== undefined) {
+      const bankStatus =
+        nextStage !== existing.stage ? mapSalesStageToBankStatus(nextStage) : undefined;
       const updatedContact = await tx.contact.update({
         where: { id: existing.contactId },
-        data: { pipelineStatus: bankStatus },
+        data: {
+          ...(bankStatus ? { pipelineStatus: bankStatus } : {}),
+          ...(parsedPlannedAt !== undefined ? { nextFollowUpAt: parsedPlannedAt } : {}),
+        },
       });
-      await syncClosedWonAlpForContact(tx, {
-        ownerId: actor.userId,
-        contactId: updatedContact.id,
-        contactName: updatedContact.displayName,
-        pipelineStatus: updatedContact.pipelineStatus,
-        realAlp: updatedContact.realAlp?.toString(),
-        estimatedAlp: updatedContact.estimatedAlp?.toString(),
-      });
+      if (nextStage !== existing.stage) {
+        await syncClosedWonAlpForContact(tx, {
+          ownerId: actor.userId,
+          contactId: updatedContact.id,
+          contactName: updatedContact.displayName,
+          pipelineStatus: updatedContact.pipelineStatus,
+          realAlp: updatedContact.realAlp?.toString(),
+          estimatedAlp: updatedContact.estimatedAlp?.toString(),
+        });
+      }
     }
 
     return updatedOpp;
