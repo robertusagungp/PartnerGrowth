@@ -3,6 +3,7 @@ import { getSessionActor } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { assertOwnerAccess, AuthorizationError } from "@/services/authorization";
 import { SALES_STAGES } from "@/domain/constants";
+import { mapSalesStageToBankStatus, syncClosedWonAlpForContact } from "@/services/bank-nama-sync";
 
 export async function PATCH(
   req: Request,
@@ -47,7 +48,7 @@ export async function PATCH(
       });
     }
 
-    return tx.salesOpportunity.update({
+    const updatedOpp = await tx.salesOpportunity.update({
       where: { id },
       data: {
         stage: nextStage,
@@ -57,6 +58,24 @@ export async function PATCH(
         lastActivityAt: new Date(),
       },
     });
+
+    if (nextStage !== existing.stage) {
+      const bankStatus = mapSalesStageToBankStatus(nextStage);
+      const updatedContact = await tx.contact.update({
+        where: { id: existing.contactId },
+        data: { pipelineStatus: bankStatus },
+      });
+      await syncClosedWonAlpForContact(tx, {
+        ownerId: actor.userId,
+        contactId: updatedContact.id,
+        contactName: updatedContact.displayName,
+        pipelineStatus: updatedContact.pipelineStatus,
+        realAlp: updatedContact.realAlp?.toString(),
+        estimatedAlp: updatedContact.estimatedAlp?.toString(),
+      });
+    }
+
+    return updatedOpp;
   });
 
   return NextResponse.json({ opportunity: updated });

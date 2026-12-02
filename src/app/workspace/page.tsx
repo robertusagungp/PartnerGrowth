@@ -13,6 +13,7 @@ interface DashboardData {
     potentialAlp: string;
     expectedAlp: string;
     actualVerifiedAlp: string;
+    unverifiedAlp?: string;
     estimatedCommission: string;
     confirmedCommission: string;
   };
@@ -112,9 +113,27 @@ export default function WorkspaceDashboardPage() {
         <KpiCard
           label="ALP Terverifikasi"
           value={formatIDR(k.actualVerifiedAlp)}
-          sub={`Est. Komisi (Sim): ${formatIDR(k.estimatedCommission)}`}
+          sub={`Belum Verifikasi: ${formatIDR(k.unverifiedAlp ?? "0")} · Est. Komisi: ${formatIDR(k.estimatedCommission)}`}
         />
       </div>
+
+      {/* Sales Funnel Summary */}
+      {data.funnels.salesByStage.length > 0 && (
+        <section className="bg-white border border-slate-200 rounded-xl p-5">
+          <h2 className="text-base font-semibold text-slate-900 mb-3">
+            Ringkasan Sales Funnel (Sinkron dengan Bank Nama & Pipeline)
+          </h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+            {data.funnels.salesByStage.map((f) => (
+              <div key={f.stage} className="border border-slate-200 rounded-lg p-3 bg-slate-50">
+                <div className="text-xs text-slate-500 truncate">{f.stage}</div>
+                <div className="text-lg font-semibold text-slate-900 mt-0.5">{f.count}</div>
+                <div className="text-[11px] text-slate-600">{formatIDR(f.alp)}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Priorities & Funnels */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

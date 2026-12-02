@@ -75,6 +75,10 @@ export async function GET() {
     .filter((r) => r.status === "VERIFIED" || r.status === "ADJUSTED")
     .reduce((acc, r) => acc.plus(r.eligibleAlp.toString()), new Decimal(0))
     .toFixed(2);
+  const unverifiedAlp = alpRecords
+    .filter((r) => r.status === "UNVERIFIED" || r.status === "SUBMITTED")
+    .reduce((acc, r) => acc.plus(r.eligibleAlp.toString()), new Decimal(0))
+    .toFixed(2);
 
   const estimatedCommission = commissionRecords
     .reduce((acc, c) => acc.plus(c.estimatedCommission.toString()), new Decimal(0))
@@ -96,6 +100,7 @@ export async function GET() {
       potentialAlp,
       expectedAlp,
       actualVerifiedAlp,
+      unverifiedAlp,
       estimatedCommission,
       confirmedCommission,
     },

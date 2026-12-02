@@ -27,10 +27,10 @@ export async function GET() {
 
   const activeRule = rule ?? {
     code: "sim-be-to-bp-v1",
-    name: "Simulasi BE → BP (Konfigurabel)",
+    name: "Simulasi BE → BP (Target ALP Rp300 Juta)",
     fromLevelCode: "BE",
     toLevelCode: "BP",
-    personalAlpTarget: new Decimal(150_000_000),
+    personalAlpTarget: new Decimal(300_000_000),
     teamAlpTarget: new Decimal(0),
     recruitmentTarget: 2,
     activePartnerTarget: 1,

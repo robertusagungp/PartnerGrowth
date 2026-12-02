@@ -43,7 +43,7 @@ async function main() {
       name: "Simulasi BE → BP (Konfigurabel)",
       fromLevelCode: "BE",
       toLevelCode: "BP",
-      personalAlpTarget: 150_000_000,
+      personalAlpTarget: 300_000_000,
       teamAlpTarget: 0,
       recruitmentTarget: 2,
       activePartnerTarget: 1,
