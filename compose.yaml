@@ -1,0 +1,50 @@
+services:
+  partnergrowth-db:
+    image: postgres:16-alpine
+    container_name: partnergrowth-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-partnergrowth}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+      POSTGRES_DB: ${POSTGRES_DB:-partnergrowth_os}
+    ports:
+      - "127.0.0.1:${DB_PORT:-55432}:5432"
+    volumes:
+      - partnergrowth_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-partnergrowth} -d ${POSTGRES_DB:-partnergrowth_os}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - partnergrowth-net
+
+  partnergrowth-app:
+    build:
+      context: .
+      target: ${DOCKER_TARGET:-runner}
+    container_name: partnergrowth-app
+    restart: unless-stopped
+    depends_on:
+      partnergrowth-db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-partnergrowth}:${POSTGRES_PASSWORD:-change_me_local_only}@partnergrowth-db:5432/${POSTGRES_DB:-partnergrowth_os}?schema=public
+      DIRECT_URL: postgresql://${POSTGRES_USER:-partnergrowth}:${POSTGRES_PASSWORD:-change_me_local_only}@partnergrowth-db:5432/${POSTGRES_DB:-partnergrowth_os}?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:-local_dev_secret_change_in_production_32chars}
+      NEXT_PUBLIC_APP_URL: http://localhost:${APP_PORT:-3210}
+      NEXT_PUBLIC_DEFAULT_TIMEZONE: Asia/Jakarta
+      AI_PROVIDER: ${AI_PROVIDER:-disabled}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3210}:3210"
+    networks:
+      - partnergrowth-net
+
+volumes:
+  partnergrowth_pgdata:
+    name: partnergrowth_pgdata
+
+networks:
+  partnergrowth-net:
+    driver: bridge

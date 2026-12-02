@@ -1,0 +1,804 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ==========================================
+// 1. IDENTITY, RBAC & MULTI-USER ISOLATION
+// ==========================================
+
+enum RoleCode {
+  PLATFORM_ADMIN
+  BUSINESS_PARTNER
+  BUSINESS_EXECUTIVE
+  PROSPECTIVE_PARTNER
+  DELEGATED_COACH
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  fullName     String
+  isActive     Boolean   @default(true)
+  emailVerifiedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  profile            UserProfile?
+  userRoles          UserRole[]
+  sessions           Session[]
+  partnerProfile     PartnerProfile?
+  sentInvitations    PartnerInvitation[] @relation("InvitedBy")
+  acceptedInvitation PartnerInvitation?  @relation("AcceptedBy")
+
+  uplineEdges   PartnerRelationship[] @relation("DownlinePartner")
+  downlineEdges PartnerRelationship[] @relation("UplinePartner")
+
+  contacts                 Contact[]
+  salesOpportunities       SalesOpportunity[]
+  recruitmentOpportunities RecruitmentOpportunity[]
+  activities               Activity[]
+  calendarEvents           CalendarEvent[]
+  followUpTasks            FollowUpTask[]
+  alpRecords               ALPRecord[]
+  commissionRecords        CommissionRecord[]
+  businessGoals            BusinessGoal[]
+  weeklyPlans              WeeklyPlan[]
+  careerSnapshots          CareerProgressSnapshot[]
+  coachingAsCoach          CoachingSession[]      @relation("CoachSessions")
+  coachingAsCoachee        CoachingSession[]      @relation("CoacheeSessions")
+  notifications            Notification[]
+  importJobs               ImportJob[]
+  aiConversations          AIConversation[]
+  auditLogs                AuditLog[]             @relation("AuditActor")
+  deletionRequests         DataDeletionRequest[]
+
+  @@index([email])
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+}
+
+model UserProfile {
+  id                  String   @id @default(uuid())
+  userId              String   @unique
+  phone               String?
+  city                String?
+  timezone            String   @default("Asia/Jakarta")
+  locale              String   @default("id-ID")
+  onboardingStep      Int      @default(1)
+  onboardingCompleted Boolean  @default(false)
+  privacyAcceptedAt   DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Role {
+  id          String     @id @default(uuid())
+  code        RoleCode   @unique
+  name        String
+  description String?
+  createdAt   DateTime   @default(now())
+
+  userRoles UserRole[]
+}
+
+model UserRole {
+  id         String   @id @default(uuid())
+  userId     String
+  roleId     String
+  assignedBy String?
+  assignedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+}
+
+model AgencyCareerLevel {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  rankOrder   Int
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  partnerProfiles PartnerProfile[]
+}
+
+model PartnerProfile {
+  id                 String    @id @default(uuid())
+  userId             String    @unique
+  careerLevelId      String?
+  agencyCode         String?
+  isAgencyAuthorized Boolean   @default(false)
+  joinedAt           DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  careerLevel AgencyCareerLevel? @relation(fields: [careerLevelId], references: [id])
+}
+
+model PartnerInvitation {
+  id              String           @id @default(uuid())
+  tokenHash       String           @unique
+  inviteeEmail    String
+  intendedRole    RoleCode         @default(PROSPECTIVE_PARTNER)
+  invitedById     String
+  acceptedById    String?          @unique
+  status          InvitationStatus @default(PENDING)
+  expiresAt       DateTime
+  acceptedAt      DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime         @default(now())
+
+  invitedBy  User  @relation("InvitedBy", fields: [invitedById], references: [id])
+  acceptedBy User? @relation("AcceptedBy", fields: [acceptedById], references: [id])
+
+  @@index([inviteeEmail, status])
+  @@index([invitedById])
+}
+
+enum RelationshipBasis {
+  RECRUITER
+  REPORTING_UPLINE
+  DELEGATED_COACH
+}
+
+model PartnerRelationship {
+  id                String            @id @default(uuid())
+  uplineId          String
+  downlineId        String
+  basis             RelationshipBasis @default(REPORTING_UPLINE)
+  effectiveFrom     DateTime          @default(now())
+  effectiveTo       DateTime?
+  canViewTeamMetrics Boolean          @default(true)
+  canCoach          Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+
+  upline   User @relation("UplinePartner", fields: [uplineId], references: [id], onDelete: Cascade)
+  downline User @relation("DownlinePartner", fields: [downlineId], references: [id], onDelete: Cascade)
+
+  @@unique([uplineId, downlineId, basis])
+  @@index([uplineId, effectiveTo])
+  @@index([downlineId, effectiveTo])
+}
+
+// ==========================================
+// 2. BANK NAMA & PROSPECT INTELLIGENCE
+// ==========================================
+
+enum ContactCircle {
+  INNER_CIRCLE
+  CLOSE_CIRCLE
+  EXTENDED_CIRCLE
+  REFERRAL
+  COMMUNITY
+}
+
+enum ContactRoleType {
+  FRIEND
+  PROSPECT
+  CUSTOMER
+  RECRUITMENT_PROSPECT
+  REFERRAL_SOURCE
+  ACTIVE_PARTNER
+}
+
+model Contact {
+  id                   String         @id @default(uuid())
+  ownerId              String
+  sourceRefId          String?
+  displayName          String
+  phone                String?
+  email                String?
+  circle               ContactCircle?
+  relationshipType     String?
+  relationshipStrength Int?
+  lifeStage            String?
+  occupation           String?
+  pipelineStatus       String         @default("Not Contacted")
+  doNotContact         Boolean        @default(false)
+  lastContactAt        DateTime?
+  nextFollowUpAt       DateTime?
+  archivedAt           DateTime?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  roles                    ContactRoleAssignment[]
+  prospectProfile          ProspectProfile?
+  scoreSnapshots           ProspectScoreSnapshot[]
+  notes                    ContactNote[]
+  consents                 ContactConsent[]
+  outgoingEdges            ContactRelationship[]    @relation("FromContact")
+  incomingEdges            ContactRelationship[]    @relation("ToContact")
+  salesOpportunities       SalesOpportunity[]
+  recruitmentOpportunities RecruitmentOpportunity[]
+  activities               Activity[]
+  followUpTasks            FollowUpTask[]
+  alpRecords               ALPRecord[]
+
+  @@index([ownerId, archivedAt])
+  @@index([ownerId, circle])
+  @@index([ownerId, nextFollowUpAt])
+}
+
+model ContactRoleAssignment {
+  id        String          @id @default(uuid())
+  contactId String
+  roleType  ContactRoleType
+  createdAt DateTime        @default(now())
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, roleType])
+}
+
+model ContactRelationship {
+  id            String   @id @default(uuid())
+  ownerId       String
+  fromContactId String
+  toContactId   String
+  relationType  String   // INTRODUCED_BY, REFERRED_BY, RECRUITED_BY, ASSOCIATED
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  fromContact Contact @relation("FromContact", fields: [fromContactId], references: [id], onDelete: Cascade)
+  toContact   Contact @relation("ToContact", fields: [toContactId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+}
+
+model ContactConsent {
+  id          String   @id @default(uuid())
+  contactId   String
+  channel     String   // WHATSAPP, PHONE, EMAIL, IN_PERSON
+  lawfulBasis String   // CONSENT, LEGITIMATE_INTEREST
+  granted     Boolean  @default(true)
+  recordedAt  DateTime @default(now())
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+}
+
+model ContactNote {
+  id        String   @id @default(uuid())
+  contactId String
+  ownerId   String
+  content   String
+  createdAt DateTime @default(now())
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([contactId])
+}
+
+model ProspectProfile {
+  id                     String   @id @default(uuid())
+  contactId              String   @unique
+  estMonthlyIncomeRange  String?
+  estLiquidSavingsRange  String?
+  estimateConfidence     String?  // Low, Medium, High
+  existingProtection     String?  // Unknown, None, Basic, Moderate, Adequate
+  majorLifeEvent         String?
+  dependentsCount        Int?
+  readinessScore         Int?     // 1..5
+  referralPotentialScore Int?     // 1..5
+  updatedAt              DateTime @updatedAt
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+}
+
+model ScoringRuleVersion {
+  id          String   @id @default(uuid())
+  code        String   @unique // e.g. legacy-excel-v1, corrected-need-v1-draft
+  name        String
+  isDraft     Boolean  @default(true)
+  isActive    Boolean  @default(true)
+  weightsJson String
+  createdAt   DateTime @default(now())
+}
+
+model ProspectScoreSnapshot {
+  id                  String   @id @default(uuid())
+  contactId           String
+  ruleVersionCode     String
+  savingsScore        Decimal? @db.Decimal(5, 2)
+  protectionNeedScore Decimal? @db.Decimal(5, 2)
+  priorityScore       Decimal? @db.Decimal(6, 2)
+  segment             String?
+  suggestedNextStep   String?
+  dataConfidence      Decimal  @db.Decimal(5, 2)
+  missingFieldsJson   String
+  calculatedAt        DateTime @default(now())
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([contactId, calculatedAt])
+}
+
+// ==========================================
+// 3. SALES, RECRUITMENT & ACTIVITIES
+// ==========================================
+
+enum PremiumFrequency {
+  MONTHLY
+  QUARTERLY
+  SEMIANNUAL
+  ANNUAL
+  SINGLE
+}
+
+model SalesOpportunity {
+  id                         String           @id @default(uuid())
+  ownerId                    String
+  contactId                  String
+  title                      String
+  productName                String?
+  stage                      String           @default("Prospect Identified")
+  premiumAmount              Decimal          @default(0) @db.Decimal(18, 2)
+  premiumFrequency           PremiumFrequency @default(MONTHLY)
+  estimatedAnnualizedPremium Decimal          @default(0) @db.Decimal(18, 2)
+  estimatedEligibleAlp       Decimal          @default(0) @db.Decimal(18, 2)
+  probability                Decimal          @default(0.20) @db.Decimal(5, 2)
+  probabilitySource          String           @default("STAGE_DEFAULT")
+  expectedCloseDate          DateTime?
+  nextAction                 String?
+  lostReason                 String?
+  lastActivityAt             DateTime?
+  createdAt                  DateTime         @default(now())
+  updatedAt                  DateTime         @updatedAt
+
+  owner        User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  contact      Contact             @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  stageHistory SalesStageHistory[]
+  activities   Activity[]
+  alpRecords   ALPRecord[]
+
+  @@index([ownerId, stage])
+  @@index([ownerId, expectedCloseDate])
+}
+
+model SalesStageHistory {
+  id            String   @id @default(uuid())
+  opportunityId String
+  fromStage     String?
+  toStage       String
+  changedById   String
+  note          String?
+  changedAt     DateTime @default(now())
+
+  opportunity SalesOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([opportunityId, changedAt])
+}
+
+model RecruitmentOpportunity {
+  id                  String    @id @default(uuid())
+  ownerId             String
+  contactId           String
+  stage               String    @default("Potential Partner")
+  expressedInterest   Int?      // 1..5
+  agreedNextAction    String?
+  expectedJoiningDate DateTime?
+  onboardingProgress  Int       @default(0)
+  declineReason       String?
+  linkedPartnerUserId String?
+  lastActivityAt      DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  owner        User                      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  contact      Contact                   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  stageHistory RecruitmentStageHistory[]
+  activities   Activity[]
+
+  @@index([ownerId, stage])
+}
+
+model RecruitmentStageHistory {
+  id            String   @id @default(uuid())
+  opportunityId String
+  fromStage     String?
+  toStage       String
+  changedById   String
+  note          String?
+  changedAt     DateTime @default(now())
+
+  opportunity RecruitmentOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([opportunityId, changedAt])
+}
+
+model Activity {
+  id                       String    @id @default(uuid())
+  ownerId                  String
+  contactId                String?
+  salesOpportunityId       String?
+  recruitmentOpportunityId String?
+  activityType             String
+  title                    String
+  scheduledAt              DateTime
+  completedAt              DateTime?
+  status                   String    @default("PLANNED") // PLANNED, COMPLETED, CANCELLED
+  outcome                  String?
+  notes                    String?
+  nextAction               String?
+  nextFollowUpAt           DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  owner                  User                    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  contact                Contact?                @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  salesOpportunity       SalesOpportunity?       @relation(fields: [salesOpportunityId], references: [id], onDelete: SetNull)
+  recruitmentOpportunity RecruitmentOpportunity? @relation(fields: [recruitmentOpportunityId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, scheduledAt])
+  @@index([ownerId, status])
+}
+
+model CalendarEvent {
+  id          String   @id @default(uuid())
+  ownerId     String
+  title       String
+  eventType   String
+  startAt     DateTime
+  endAt       DateTime
+  location    String?
+  description String?
+  isTeamEvent Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, startAt])
+}
+
+model FollowUpTask {
+  id          String    @id @default(uuid())
+  ownerId     String
+  contactId   String?
+  title       String
+  dueAt       DateTime
+  completedAt DateTime?
+  priority    String    @default("MEDIUM")
+  status      String    @default("OPEN") // OPEN, DONE, SNOOZED, CANCELLED
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  owner   User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  contact Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, status, dueAt])
+}
+
+// ==========================================
+// 4. FINANCIAL (ALP, COMMISSION) & CAREER
+// ==========================================
+
+enum ALPStatus {
+  ESTIMATED
+  SUBMITTED
+  UNVERIFIED
+  VERIFIED
+  ADJUSTED
+}
+
+enum CommissionStatus {
+  POTENTIAL
+  EXPECTED
+  UNVERIFIED
+  CONFIRMED
+  PAYABLE
+  PAID
+  ADJUSTED
+  REVERSED
+}
+
+model ALPRecord {
+  id                 String           @id @default(uuid())
+  ownerId            String
+  contactId          String?
+  salesOpportunityId String?
+  policyReference    String?
+  productName        String
+  premiumAmount      Decimal          @db.Decimal(18, 2)
+  premiumFrequency   PremiumFrequency
+  annualizedPremium  Decimal          @db.Decimal(18, 2)
+  eligibilityFactor  Decimal          @default(1.00) @db.Decimal(5, 4)
+  eligibleAlp        Decimal          @db.Decimal(18, 2)
+  status             ALPStatus        @default(UNVERIFIED)
+  attributionBasis   String           @default("PERSONAL") // PERSONAL, DIRECT_TEAM
+  ruleVersionCode    String           @default("sim-alp-v1")
+  isSimulation       Boolean          @default(true)
+  recognizedAt       DateTime         @default(now())
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  contact          Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  salesOpportunity SalesOpportunity? @relation(fields: [salesOpportunityId], references: [id], onDelete: SetNull)
+  adjustments      ALPAdjustment[]
+  commissions      CommissionRecord[]
+
+  @@index([ownerId, status, recognizedAt])
+}
+
+model ALPAdjustment {
+  id          String   @id @default(uuid())
+  alpRecordId String
+  deltaAmount Decimal  @db.Decimal(18, 2)
+  reason      String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  alpRecord ALPRecord @relation(fields: [alpRecordId], references: [id], onDelete: Cascade)
+}
+
+model CommissionRecord {
+  id                  String           @id @default(uuid())
+  ownerId             String
+  alpRecordId         String?
+  commissionType      String           @default("PERSONAL") // PERSONAL, TEAM_OVERRIDE, BONUS, RENEWAL
+  eligiblePremium     Decimal          @db.Decimal(18, 2)
+  rateApplied         Decimal          @db.Decimal(5, 4) // e.g., 0.2300
+  estimatedCommission Decimal          @db.Decimal(18, 2)
+  confirmedAmount     Decimal          @default(0) @db.Decimal(18, 2)
+  paidAmount          Decimal          @default(0) @db.Decimal(18, 2)
+  status              CommissionStatus @default(POTENTIAL)
+  ruleVersionCode     String           @default("sim-comm-23pct")
+  isSimulation        Boolean          @default(true)
+  periodMonth         String?          // YYYY-MM
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  owner     User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  alpRecord ALPRecord?         @relation(fields: [alpRecordId], references: [id], onDelete: SetNull)
+  payments  CommissionPayment[]
+
+  @@index([ownerId, status, periodMonth])
+}
+
+model CommissionPayment {
+  id                 String   @id @default(uuid())
+  commissionRecordId String
+  amount             Decimal  @db.Decimal(18, 2)
+  paidAt             DateTime
+  referenceNo        String?
+  createdAt          DateTime @default(now())
+
+  commissionRecord CommissionRecord @relation(fields: [commissionRecordId], references: [id], onDelete: Cascade)
+}
+
+model CareerPromotionRule {
+  id                   String    @id @default(uuid())
+  code                 String    @unique
+  name                 String
+  fromLevelCode        String
+  toLevelCode          String
+  personalAlpTarget    Decimal   @db.Decimal(18, 2)
+  teamAlpTarget        Decimal   @default(0) @db.Decimal(18, 2)
+  recruitmentTarget    Int       @default(0)
+  activePartnerTarget  Int       @default(0)
+  persistencyTarget    Decimal   @default(0) @db.Decimal(5, 2)
+  qualificationMonths  Int       @default(12)
+  isSimulation         Boolean   @default(true)
+  approvalStatus       String    @default("SIMULATION_UNVERIFIED")
+  effectiveFrom        DateTime  @default(now())
+  effectiveTo          DateTime?
+  createdAt            DateTime  @default(now())
+}
+
+model CareerProgressSnapshot {
+  id                   String   @id @default(uuid())
+  userId               String
+  ruleCode             String
+  recognizedAlp        Decimal  @db.Decimal(18, 2)
+  teamAlp              Decimal  @db.Decimal(18, 2)
+  recruitedCount       Int
+  activePartnerCount   Int
+  eligibilityStatus    String   // IN_PROGRESS, TARGET_REACHED_UNVERIFIED, REQUIREMENTS_MET, PROMOTION_CONFIRMED
+  calculatedAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, calculatedAt])
+}
+
+model BusinessGoal {
+  id            String   @id @default(uuid())
+  ownerId       String
+  title         String
+  metricType    String   // CONVERSATIONS, NEEDS_ANALYSIS, PRESENTATIONS, REFERRAL_ASKS, PERSONAL_ALP, TEAM_ALP, COMMISSION, NEW_PARTNERS
+  periodType    String   // WEEKLY, MONTHLY, QUARTERLY, YEARLY
+  periodLabel   String   // e.g. 2026-12, 2026-W49
+  targetValue   Decimal  @db.Decimal(18, 2)
+  actualValue   Decimal  @default(0) @db.Decimal(18, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, periodLabel])
+}
+
+model WeeklyPlan {
+  id                  String   @id @default(uuid())
+  ownerId             String
+  weekLabel           String   // e.g. Week 1 / 2026-W49
+  targetConversations Int      @default(0)
+  targetNeedsAnalysis Int      @default(0)
+  targetProposals     Int      @default(0)
+  targetReferralAsks  Int      @default(0)
+  actualConversations Int      @default(0)
+  actualNeedsAnalysis Int      @default(0)
+  actualProposals     Int      @default(0)
+  actualReferralAsks  Int      @default(0)
+  notes               String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, weekLabel])
+}
+
+// ==========================================
+// 5. COACHING, NOTIFICATIONS, IMPORT, AI & AUDIT
+// ==========================================
+
+model CoachingSession {
+  id          String    @id @default(uuid())
+  coachId     String
+  coacheeId   String
+  scheduledAt DateTime
+  status      String    @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED
+  objectives  String?
+  notes       String?
+  visibility  String    @default("PARTICIPANTS_ONLY")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  coach       User                 @relation("CoachSessions", fields: [coachId], references: [id], onDelete: Cascade)
+  coachee     User                 @relation("CoacheeSessions", fields: [coacheeId], references: [id], onDelete: Cascade)
+  actionItems CoachingActionItem[]
+
+  @@index([coachId, scheduledAt])
+  @@index([coacheeId, scheduledAt])
+}
+
+model CoachingActionItem {
+  id          String    @id @default(uuid())
+  sessionId   String
+  title       String
+  dueAt       DateTime?
+  completedAt DateTime?
+  status      String    @default("OPEN")
+
+  session CoachingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  isRead    Boolean   @default(false)
+  snoozedUntil DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model ImportJob {
+  id           String   @id @default(uuid())
+  ownerId      String
+  fileName     String
+  status       String   // PREVIEWED, COMPLETED, FAILED
+  totalRows    Int      @default(0)
+  createdCount Int      @default(0)
+  updatedCount Int      @default(0)
+  skippedCount Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  owner  User                    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  errors ImportValidationError[]
+
+  @@index([ownerId, createdAt])
+}
+
+model ImportValidationError {
+  id          String @id @default(uuid())
+  importJobId String
+  rowNumber   Int
+  field       String?
+  message     String
+
+  importJob ImportJob @relation(fields: [importJobId], references: [id], onDelete: Cascade)
+}
+
+model AIConversation {
+  id        String      @id @default(uuid())
+  ownerId   String
+  title     String
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  owner    User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  messages AIMessage[]
+
+  @@index([ownerId, updatedAt])
+}
+
+model AIMessage {
+  id             String   @id @default(uuid())
+  conversationId String
+  role           String   // USER, ASSISTANT
+  content        String
+  metadataJson   String?
+  createdAt      DateTime @default(now())
+
+  conversation AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  actorId      String?
+  action       String
+  resourceType String
+  resourceId   String?
+  outcome      String   // ALLOW, DENY, SUCCESS, FAILURE
+  contextJson  String?
+  createdAt    DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([resourceType, resourceId])
+}
+
+model DataDeletionRequest {
+  id          String    @id @default(uuid())
+  userId      String
+  reason      String?
+  status      String    @default("REQUESTED") // REQUESTED, APPROVED, COMPLETED
+  requestedAt DateTime  @default(now())
+  completedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
