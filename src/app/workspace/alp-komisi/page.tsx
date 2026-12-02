@@ -84,7 +84,7 @@ export default function AlpKomisiPage() {
       <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
         <div className="px-4 py-3 border-b border-slate-200">
           <h2 className="text-sm font-semibold text-slate-900">
-            Rincian Catatan ALP (Termasuk Sinkronisasi Bank Nama Closed Won)
+            Rincian Catatan ALP (Termasuk Sinkronisasi Bank Nama Closed Won & Estimated ALP)
           </h2>
         </div>
         <table className="w-full text-sm text-left">
@@ -126,7 +126,9 @@ export default function AlpKomisiPage() {
                       className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
                         r.status === "VERIFIED"
                           ? "bg-emerald-50 text-emerald-700"
-                          : "bg-amber-50 text-amber-800"
+                          : r.status === "ESTIMATED"
+                            ? "bg-slate-100 text-slate-700"
+                            : "bg-amber-50 text-amber-800"
                       }`}
                     >
                       {r.status}
@@ -144,6 +146,8 @@ export default function AlpKomisiPage() {
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" /> Verifikasi
                       </button>
+                    ) : r.status === "ESTIMATED" ? (
+                      <span className="text-xs text-slate-500">Prospek / Estimasi</span>
                     ) : (
                       <span className="text-xs text-slate-400">Terverifikasi</span>
                     )}
