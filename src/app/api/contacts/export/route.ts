@@ -29,6 +29,8 @@ export async function GET(req: Request) {
     "Priority Score /100",
     "Segment",
     "Suggested Next Step",
+    "Real ALP",
+    "Estimated ALP",
     "Status",
   ];
 
@@ -64,6 +66,8 @@ export async function GET(req: Request) {
         snap?.priorityScore ? Number(snap.priorityScore) : "",
         sanitizeSpreadsheetCell(snap?.segment ?? ""),
         sanitizeSpreadsheetCell(snap?.suggestedNextStep ?? ""),
+        c.realAlp ? Number(c.realAlp) : "",
+        c.estimatedAlp ? Number(c.estimatedAlp) : "",
         sanitizeSpreadsheetCell(c.pipelineStatus),
       ]);
     }

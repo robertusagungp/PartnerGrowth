@@ -24,6 +24,9 @@ export const quickAddContactSchema = z.object({
   email: z.string().email().optional().nullable().or(z.literal("")),
   occupation: z.string().max(120).optional().nullable(),
   lifeStage: z.string().max(80).optional().nullable(),
+  pipelineStatus: z.string().max(60).optional(),
+  estimatedAlp: z.number().nonnegative().optional().nullable(),
+  realAlp: z.number().nonnegative().optional().nullable(),
   nextFollowUpAt: z.string().datetime().optional().nullable(),
   notes: z.string().max(2000).optional().nullable(),
   roles: z

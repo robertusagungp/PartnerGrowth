@@ -103,3 +103,44 @@ export async function POST(req: Request) {
 
   return NextResponse.json({ record: created }, { status: 201 });
 }
+
+export async function PATCH(req: Request) {
+  const actor = await getSessionActor();
+  if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await req.json();
+  const id = typeof body.id === "string" ? body.id : "";
+  const status = typeof body.status === "string" ? body.status : "";
+  if (!id || !["VERIFIED", "UNVERIFIED"].includes(status)) {
+    return NextResponse.json({ error: "Input verifikasi ALP tidak valid" }, { status: 400 });
+  }
+
+  const existing = await prisma.aLPRecord.findUnique({
+    where: { id },
+    include: { commissions: true },
+  });
+  if (!existing || existing.ownerId !== actor.userId) {
+    return NextResponse.json({ error: "Data ALP tidak ditemukan" }, { status: 404 });
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const alp = await tx.aLPRecord.update({
+      where: { id },
+      data: { status: status as "VERIFIED" | "UNVERIFIED" },
+    });
+
+    for (const comm of existing.commissions) {
+      await tx.commissionRecord.update({
+        where: { id: comm.id },
+        data: {
+          status: status === "VERIFIED" ? "CONFIRMED" : "UNVERIFIED",
+          confirmedAmount: status === "VERIFIED" ? comm.estimatedCommission : 0,
+        },
+      });
+    }
+
+    return alp;
+  });
+
+  return NextResponse.json({ record: updated });
+}

@@ -228,6 +228,8 @@ model Contact {
   lifeStage            String?
   occupation           String?
   pipelineStatus       String         @default("Not Contacted")
+  estimatedAlp         Decimal?       @db.Decimal(18, 2)
+  realAlp              Decimal?       @db.Decimal(18, 2)
   doNotContact         Boolean        @default(false)
   lastContactAt        DateTime?
   nextFollowUpAt       DateTime?

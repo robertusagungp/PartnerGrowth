@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { getSessionActor } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { calculateProspectScore } from "@/calculations/scoring";
+import { syncClosedWonAlpForContact } from "@/services/bank-nama-sync";
 import type { ContactCircle } from "@prisma/client";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5MB
@@ -21,6 +22,13 @@ function parseOptionalInt(val: unknown, min: number, max: number): number | null
   if (!Number.isFinite(num)) return null;
   const int = Math.round(num);
   return int >= min && int <= max ? int : null;
+}
+
+function parseOptionalNumber(val: unknown): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  const cleaned = typeof val === "string" ? val.replace(/[^\d.-]/g, "") : val;
+  const num = Number(cleaned);
+  return Number.isFinite(num) && num >= 0 ? num : null;
 }
 
 export async function POST(req: Request) {
@@ -89,6 +97,8 @@ export async function POST(req: Request) {
     majorLifeEvent: string | null;
     readinessScore: number | null;
     referralPotentialScore: number | null;
+    realAlp: number | null;
+    estimatedAlp: number | null;
     pipelineStatus: string;
     notes: string | null;
     isDuplicate: boolean;
@@ -156,6 +166,9 @@ export async function POST(req: Request) {
           : null,
       readinessScore: parseOptionalInt(r[colIndex("Readiness (1-5)")], 1, 5),
       referralPotentialScore: parseOptionalInt(r[colIndex("Referral Potential (1-5)")], 1, 5),
+      realAlp: colIndex("Real ALP") >= 0 ? parseOptionalNumber(r[colIndex("Real ALP")]) : null,
+      estimatedAlp:
+        colIndex("Estimated ALP") >= 0 ? parseOptionalNumber(r[colIndex("Estimated ALP")]) : null,
       pipelineStatus:
         colIndex("Status") >= 0 && r[colIndex("Status")]
           ? String(r[colIndex("Status")]).trim()
@@ -207,7 +220,7 @@ export async function POST(req: Request) {
         ruleVersion: "corrected-need-v1-draft",
       });
 
-      await tx.contact.create({
+      const created = await tx.contact.create({
         data: {
           ownerId: actor.userId,
           sourceRefId: row.sourceRefId,
@@ -218,6 +231,8 @@ export async function POST(req: Request) {
           lifeStage: row.lifeStage,
           occupation: row.occupation,
           pipelineStatus: row.pipelineStatus,
+          realAlp: row.realAlp,
+          estimatedAlp: row.estimatedAlp,
           roles: { create: [{ roleType: "PROSPECT" }] },
           prospectProfile: {
             create: {
@@ -246,6 +261,14 @@ export async function POST(req: Request) {
             },
           },
         },
+      });
+      await syncClosedWonAlpForContact(tx, {
+        ownerId: actor.userId,
+        contactId: created.id,
+        contactName: created.displayName,
+        pipelineStatus: created.pipelineStatus,
+        realAlp: created.realAlp?.toString(),
+        estimatedAlp: created.estimatedAlp?.toString(),
       });
       createdCount++;
     }
