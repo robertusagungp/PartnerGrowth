@@ -138,16 +138,19 @@ export default function AlpKomisiPage() {
                     {formatDateJakarta(r.recognizedAt)}
                   </td>
                   <td className="px-4 py-3">
-                    {r.status === "UNVERIFIED" ? (
-                      <button
-                        type="button"
-                        onClick={() => toggleVerify(r.id, "VERIFIED")}
-                        className="inline-flex items-center gap-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Verifikasi
-                      </button>
-                    ) : r.status === "ESTIMATED" ? (
-                      <span className="text-xs text-slate-500">Prospek / Estimasi</span>
+                    {r.status === "UNVERIFIED" || r.status === "ESTIMATED" ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleVerify(r.id, "VERIFIED")}
+                          className="inline-flex items-center gap-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Verifikasi
+                        </button>
+                        {r.status === "ESTIMATED" && (
+                          <span className="text-[11px] text-slate-500">Belum Terverifikasi</span>
+                        )}
+                      </div>
                     ) : (
                       <span className="text-xs text-slate-400">Terverifikasi</span>
                     )}
