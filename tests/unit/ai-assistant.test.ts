@@ -66,4 +66,15 @@ describe("AI Assistant Knowledge & Playbook Engine", () => {
     expect(res.reply).toContain("Agung");
     expect(res.reply).toContain("Rp 90.000.000");
   });
+
+  it("answers detailed Critical Illness stage and condition queries", () => {
+    const res = generateAssistantReply(
+      "Apa bedanya Early CI dan Advanced CI untuk karsinoma in situ?",
+      mockCtx,
+      "disabled"
+    );
+    expect(res.topic).toBe("SALES_PLAYBOOK");
+    expect(res.reply).toContain("Karsinoma In Situ");
+    expect(res.matchedProducts).toContain("Flexi CI");
+  });
 });

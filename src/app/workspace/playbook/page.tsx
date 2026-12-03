@@ -12,10 +12,20 @@ import {
   type ScriptCategory,
 } from "@/data/sales-playbook";
 import {
+  CI_CONDITIONS,
+  CI_PRODUCT_COMPARISON,
+  CI_PRODUCTS_LIST,
+  CI_STAGES,
+  CI_STAGE_SUMMARY,
+  type CiProductName,
+  type CiStage,
+} from "@/data/critical-illness-knowledge";
+import {
   AlertCircle,
   Check,
   Compass,
   Copy,
+  HeartPulse,
   Lightbulb,
   MessageSquareText,
   Search,
@@ -24,7 +34,7 @@ import {
   UserCheck,
 } from "lucide-react";
 
-type PlaybookTab = "objections" | "scripts" | "flow";
+type PlaybookTab = "objections" | "scripts" | "flow" | "ci";
 
 export default function SalesPlaybookPage() {
   const [activeTab, setActiveTab] = useState<PlaybookTab>("objections");
@@ -33,6 +43,8 @@ export default function SalesPlaybookPage() {
   const [agentName, setAgentName] = useState("");
   const [selectedScriptCat, setSelectedScriptCat] = useState<ScriptCategory | "Semua">("Semua");
   const [selectedObjCat, setSelectedObjCat] = useState<ObjectionCategory | "Semua">("Semua");
+  const [selectedCiStage, setSelectedCiStage] = useState<CiStage | "Semua">("Semua");
+  const [selectedCiProduct, setSelectedCiProduct] = useState<CiProductName | "Semua">("Semua");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   function formatTemplate(raw: string): string {
@@ -80,6 +92,31 @@ export default function SalesPlaybookPage() {
       return haystack.includes(q);
     });
   }, [search, selectedScriptCat]);
+
+  const filteredCiConditions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return CI_CONDITIONS.filter((item) => {
+      if (selectedCiStage !== "Semua" && item.stage !== selectedCiStage) return false;
+      if (
+        selectedCiProduct !== "Semua" &&
+        !item.coveredBy.some((c) => c.product === selectedCiProduct)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const haystack = [
+        item.name,
+        item.stage,
+        item.organGroup,
+        item.simpleExplanation,
+        item.medicalContext,
+        ...item.coveredBy.map((c) => `${c.product} ${c.planNote}`),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [search, selectedCiStage, selectedCiProduct]);
 
   return (
     <div className="space-y-5">
@@ -168,6 +205,18 @@ export default function SalesPlaybookPage() {
           >
             <Compass className="w-3.5 h-3.5" />
             Alur &amp; Fact-Finding ({CONVERSATION_FLOW.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("ci")}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+              activeTab === "ci"
+                ? "bg-blue-700 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <HeartPulse className="w-3.5 h-3.5" />
+            Kamus Penyakit Kritis ({CI_CONDITIONS.length})
           </button>
         </div>
       </div>
@@ -408,6 +457,172 @@ export default function SalesPlaybookPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* TAB 4: KAMUS PENYAKIT KRITIS (CI) */}
+      {activeTab === "ci" && (
+        <div className="space-y-4">
+          {/* Product Comparison Matrix */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Perbandingan Cakupan Produk Penyakit Kritis Allianz
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2 pr-3 font-semibold">Produk</th>
+                    <th className="py-2 px-3 font-semibold">Total Kondisi</th>
+                    <th className="py-2 px-3 font-semibold">Early</th>
+                    <th className="py-2 px-3 font-semibold">Intermediate</th>
+                    <th className="py-2 px-3 font-semibold">Advanced</th>
+                    <th className="py-2 px-3 font-semibold">Catastrophic</th>
+                    <th className="py-2 pl-3 font-semibold">Keunggulan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  {CI_PRODUCT_COMPARISON.map((row) => (
+                    <tr key={row.product}>
+                      <td className="py-2.5 pr-3 font-semibold text-slate-900 whitespace-nowrap">
+                        {row.product}
+                      </td>
+                      <td className="py-2.5 px-3 font-medium text-blue-700">
+                        {row.totalConditions}
+                      </td>
+                      <td className="py-2.5 px-3">{row.earlyCount}</td>
+                      <td className="py-2.5 px-3">{row.intermediateCount}</td>
+                      <td className="py-2.5 px-3">{row.advancedCount}</td>
+                      <td className="py-2.5 px-3">{row.catastrophicCount}</td>
+                      <td className="py-2.5 pl-3 min-w-[220px]">{row.extraFeatures}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Stage & Product Filters */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {(["Semua", ...CI_STAGES] as const).map((stage) => (
+                <button
+                  key={stage}
+                  type="button"
+                  onClick={() => setSelectedCiStage(stage)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                    selectedCiStage === stage
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {stage}
+                </button>
+              ))}
+            </div>
+
+            <select
+              value={selectedCiProduct}
+              onChange={(e) => setSelectedCiProduct(e.target.value as CiProductName | "Semua")}
+              aria-label="Filter Produk CI"
+              className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-700 self-start sm:self-auto"
+            >
+              <option value="Semua">Semua Produk CI</option>
+              {CI_PRODUCTS_LIST.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {selectedCiStage !== "Semua" && (
+            <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 text-xs text-blue-950">
+              <span className="font-semibold">{selectedCiStage}: </span>
+              {CI_STAGE_SUMMARY[selectedCiStage]}
+            </div>
+          )}
+
+          {filteredCiConditions.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+              Tidak ada kondisi penyakit kritis yang cocok dengan filter atau pencarian Anda.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {filteredCiConditions.map((item) => {
+                const copyText = [
+                  `*${item.name}* (${item.stage})`,
+                  item.simpleExplanation,
+                  `Produk Allianz yang melindungi: ${item.coveredBy
+                    .map((c) => `${c.product} (${c.planNote})`)
+                    .join(", ")}.`,
+                ].join("\n");
+                const isCopied = copiedId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 flex flex-col justify-between"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium">
+                            {item.stage}
+                          </span>
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                            {item.organGroup}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(item.id, copyText)}
+                          className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0"
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              Tersalin
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              Salin Penjelasan
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <h3 className="text-base font-semibold text-slate-900">{item.name}</h3>
+                      <p className="text-sm text-slate-700 leading-relaxed">
+                        {item.simpleExplanation}
+                      </p>
+
+                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-600">
+                        <span className="font-semibold text-slate-800">Konteks Klaim &amp; Edukasi: </span>
+                        {item.medicalContext}
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Dicover oleh Produk Allianz:
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {item.coveredBy.map((cov) => (
+                          <span
+                            key={`${cov.product}-${cov.planNote}`}
+                            className="text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200"
+                          >
+                            <strong>{cov.product}</strong>: {cov.planNote}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

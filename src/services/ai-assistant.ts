@@ -1,5 +1,10 @@
 import { ALLIANZ_PRODUCTS, type AllianzProduct } from "@/data/allianz-products";
 import {
+  CI_CONDITIONS,
+  CI_PRODUCT_COMPARISON,
+  CI_STAGE_SUMMARY,
+} from "@/data/critical-illness-knowledge";
+import {
   CONVERSATION_FLOW,
   OBJECTION_ITEMS,
   SALES_SCRIPTS,
@@ -190,6 +195,75 @@ export function generateAssistantReply(
     /(produk|rekomendasi|allianz|asuransi|jiwa|kesehatan|penyakit kritis|syariah|allisya|smartlink|legacypro|legacymax|flexi|pasti|critical|smartmed|hscp|travelpro|mobilku|rumahku|usahaku|dplk|rider|payor|addb|tpd|tasbih|cerdas|enterprise|marine cargo|warisan|kanker)/i.test(
       q
     );
+
+  const isCriticalIllnessDetailQuery =
+    /(early ci|early stage|intermediate ci|intermediate stage|advanced ci|advanced stage|catastrophic|karsinoma|in situ|angioplasty|stent|pacemaker|defibrilator|bypass|cabg|gagal ginjal|cuci darah|alzheimer|parkinson|multiple sclerosis|transplantasi|daftar penyakit|list penyakit|bedanya early)/i.test(
+      q
+    );
+
+  // 0. Detailed Critical Illness (Early/Intermediate/Advanced/Catastrophic) Knowledge
+  if (isCriticalIllnessDetailQuery && !isBusinessQuery) {
+    const tokens = tokenize(prompt);
+    const matchedCi = CI_CONDITIONS.map((item) => {
+      const corpus = [
+        item.name,
+        item.stage,
+        item.organGroup,
+        item.simpleExplanation,
+        item.medicalContext,
+        ...item.coveredBy.map((c) => `${c.product} ${c.planNote}`),
+      ].join(" ");
+      let score = scoreMatch(tokens, q, corpus);
+      if (q.includes("early") && item.stage === "Early Stage") score += 6;
+      if (q.includes("intermediate") && item.stage === "Intermediate Stage") score += 6;
+      if (q.includes("advanced") && item.stage === "Advanced Stage") score += 6;
+      if (q.includes("catastrophic") && item.stage === "Catastrophic Stage") score += 6;
+      return { item, score };
+    })
+      .filter((e) => e.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4);
+
+    if (matchedCi.length > 0) {
+      const lines: string[] = [
+        "**Kamus Penyakit Kritis (CI) Allianz — Penjelasan Detail & Cakupan Produk**:",
+      ];
+
+      if (q.includes("bedanya") || q.includes("tahap") || q.includes("stage")) {
+        lines.push(
+          "",
+          `- **Early Stage**: ${CI_STAGE_SUMMARY["Early Stage"]}`,
+          `- **Intermediate Stage**: ${CI_STAGE_SUMMARY["Intermediate Stage"]}`,
+          `- **Advanced Stage**: ${CI_STAGE_SUMMARY["Advanced Stage"]}`,
+          `- **Catastrophic Stage**: ${CI_STAGE_SUMMARY["Catastrophic Stage"]}`
+        );
+      }
+
+      for (const { item } of matchedCi) {
+        lines.push(
+          "",
+          `### ${item.name} (${item.stage})`,
+          `${item.simpleExplanation}`,
+          `- **Konteks Klaim**: ${item.medicalContext}`,
+          `- **Dicover Oleh**: ${item.coveredBy.map((c) => `${c.product} (${c.planNote})`).join(" | ")}`
+        );
+      }
+
+      lines.push(
+        "",
+        `**Ringkasan Matriks Produk CI**: ${CI_PRODUCT_COMPARISON.map((m) => `${m.product} (${m.totalConditions})`).join(", ")}.`
+      );
+
+      return {
+        reply: lines.join("\n"),
+        topic: "SALES_PLAYBOOK",
+        matchedProducts: Array.from(
+          new Set(matchedCi.flatMap((m) => m.item.coveredBy.map((c) => c.product)))
+        ),
+        matchedObjections: [],
+      };
+    }
+  }
 
   // 1. Objection Handling
   if (isObjectionSignal && !isBusinessQuery) {
