@@ -11,6 +11,7 @@ import {
   Award,
   BookOpen,
   MessageSquareText,
+  ShieldCheck,
   Sparkles,
   Network,
   LogOut,
@@ -59,6 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/workspace/career", label: "Perjalanan Karier", icon: Award },
     { href: "/workspace/produk", label: "Produk Allianz", icon: BookOpen },
     { href: "/workspace/playbook", label: "Sales Playbook", icon: MessageSquareText },
+    { href: "/workspace/fna", label: "Kalkulator FNA", icon: ShieldCheck },
     { href: "/workspace/ai", label: "Asisten AI", icon: Sparkles },
   ];
 
