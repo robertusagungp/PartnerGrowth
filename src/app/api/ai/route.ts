@@ -3,6 +3,7 @@ import { getSessionActor } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { calculateExpectedALP } from "@/calculations/financial";
 import { formatIDR } from "@/lib/formatters";
+import { generateAssistantReply } from "@/services/ai-assistant";
 import Decimal from "decimal.js";
 
 /**
@@ -51,25 +52,21 @@ export async function POST(req: Request) {
     new Decimal(0)
   );
 
-  // Deterministic, grounded response (safe fallback when AI_PROVIDER=disabled or offline)
+  // Deterministic, grounded response combining workspace metrics, Allianz product knowledge, and sales playbook
   const provider = process.env.AI_PROVIDER ?? "disabled";
-  const reply = [
-    `Ringkasan Bisnis Terotorisasi untuk **${actor.fullName}** (Scope: Workspace Pribadi, Data Aktual per ${new Date().toISOString().slice(0, 10)}):`,
-    `- **Bank Nama Aktif**: ${contactCount} kontak`,
-    `- **Peluang Penjualan Terbuka**: ${openSales.length} peluang (Potential ALP: ${formatIDR(potentialAlp.toFixed(2))}, Expected ALP: ${formatIDR(expectedAlp.toFixed(2))})`,
-    `- **ALP Terverifikasi**: ${formatIDR(actualAlp.toFixed(2))}`,
-    `- **Tindak Lanjut Terlambat**: ${overdueCount} tugas`,
-    "",
-    "**Rekomendasi Aksi Hari Ini**:",
-    overdueCount > 0
-      ? `1. Prioritaskan ${overdueCount} tindak lanjut yang melewati tenggat.`
-      : "1. Tidak ada tindak lanjut terlambat — fokus pada kontak prioritas A di Bank Nama.",
-    openSales.length > 0
-      ? `2. Tinjau ${openSales.length} peluang terbuka Anda untuk memastikan setiap peluang memiliki langkah berikutnya.`
-      : "2. Tambahkan peluang penjualan baru dari Bank Nama untuk mulai memproyeksikan Expected ALP.",
-    "",
-    `_Catatan: Perhitungan berasal dari engine deterministik server. Provider AI saat ini: \`${provider}\`._`,
-  ].join("\n");
+  const result = generateAssistantReply(
+    prompt,
+    {
+      fullName: actor.fullName,
+      contactCount,
+      openSalesCount: openSales.length,
+      potentialAlpFormatted: formatIDR(potentialAlp.toFixed(2)),
+      expectedAlpFormatted: formatIDR(expectedAlp.toFixed(2)),
+      actualAlpFormatted: formatIDR(actualAlp.toFixed(2)),
+      overdueCount,
+    },
+    provider
+  );
 
   const conversation = await prisma.aIConversation.create({
     data: {
@@ -80,8 +77,13 @@ export async function POST(req: Request) {
           { role: "USER", content: prompt },
           {
             role: "ASSISTANT",
-            content: reply,
-            metadataJson: JSON.stringify({ provider, scope: "PERSONAL_WORKSPACE" }),
+            content: result.reply,
+            metadataJson: JSON.stringify({
+              provider,
+              scope: "PERSONAL_WORKSPACE",
+              topic: result.topic,
+              matchedProducts: result.matchedProducts,
+            }),
           },
         ],
       },
@@ -90,7 +92,10 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     conversationId: conversation.id,
-    reply,
+    reply: result.reply,
+    topic: result.topic,
+    matchedProducts: result.matchedProducts,
+    matchedObjections: result.matchedObjections,
     provider,
     scope: "PERSONAL_WORKSPACE",
   });
