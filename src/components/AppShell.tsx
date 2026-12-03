@@ -9,6 +9,7 @@ import {
   Briefcase,
   Calculator,
   Award,
+  BookOpen,
   Sparkles,
   Network,
   LogOut,
@@ -55,6 +56,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/workspace/sales", label: "Pipeline Penjualan", icon: Briefcase },
     { href: "/workspace/alp-komisi", label: "ALP & Komisi", icon: Calculator },
     { href: "/workspace/career", label: "Perjalanan Karier", icon: Award },
+    { href: "/workspace/produk", label: "Produk Allianz", icon: BookOpen },
     { href: "/workspace/ai", label: "Asisten AI", icon: Sparkles },
   ];
 
