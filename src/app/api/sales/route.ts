@@ -11,7 +11,15 @@ export async function GET() {
   const opportunities = await prisma.salesOpportunity.findMany({
     where: { ownerId: actor.userId },
     include: {
-      contact: { select: { id: true, displayName: true, circle: true, doNotContact: true } },
+      contact: {
+        select: {
+          id: true,
+          displayName: true,
+          circle: true,
+          relationshipType: true,
+          doNotContact: true,
+        },
+      },
       stageHistory: { orderBy: { changedAt: "desc" }, take: 5 },
     },
     orderBy: { updatedAt: "desc" },

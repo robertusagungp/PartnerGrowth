@@ -14,7 +14,7 @@ interface SalesOpp {
   probability: string;
   plannedActivityAt: string | null;
   nextAction: string | null;
-  contact: { id: string; displayName: string };
+  contact: { id: string; displayName: string; relationshipType: string | null };
 }
 
 function toJakartaDateKey(iso: string | null): string {
@@ -304,6 +304,7 @@ export default function SalesPipelinePage() {
             <tr>
               <th className="px-4 py-3">Peluang</th>
               <th className="px-4 py-3">Kontak</th>
+              <th className="px-4 py-3">Kategori</th>
               <th className="px-4 py-3">Tahap</th>
               <th className="px-4 py-3">Est. Eligible ALP</th>
               <th className="px-4 py-3">Prob.</th>
@@ -314,13 +315,13 @@ export default function SalesPipelinePage() {
           <tbody className="divide-y divide-slate-200">
             {loading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-center text-slate-500">
+                <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
                   Memuat pipeline...
                 </td>
               </tr>
             ) : displayedOpps.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                   Belum ada peluang penjualan yang sesuai.
                 </td>
               </tr>
@@ -334,6 +335,23 @@ export default function SalesPipelinePage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-slate-700">{o.contact.displayName}</td>
+                  <td className="px-4 py-3">
+                    {o.contact.relationshipType ? (
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${
+                          o.contact.relationshipType === "Executive"
+                            ? "bg-indigo-50 border-indigo-200 text-indigo-800"
+                            : o.contact.relationshipType === "Nasabah"
+                              ? "bg-sky-50 border-sky-200 text-sky-800"
+                              : "bg-slate-50 border-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {o.contact.relationshipType}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">-</span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     <select
                       value={o.stage}

@@ -1,3 +1,5 @@
+export const CONTACT_TYPE_OPTIONS = ["Executive", "Nasabah"] as const;
+
 export const SALES_STAGES = [
   { key: "Bank Nama", label: "Bank Nama", defaultProbability: 0.05 },
   { key: "Prospect Identified", label: "Prospect Identified", defaultProbability: 0.1 },

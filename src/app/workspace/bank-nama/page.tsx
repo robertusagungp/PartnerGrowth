@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Plus, Upload, Download, Search, Pencil, Check, X, ArrowUpDown } from "lucide-react";
+import { CONTACT_TYPE_OPTIONS } from "@/domain/constants";
 import { formatIDR } from "@/lib/formatters";
 
 interface ContactItem {
@@ -68,6 +69,7 @@ export default function BankNamaPage() {
 
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
+  const [relationshipTypeAdd, setRelationshipTypeAdd] = useState("");
   const [circle, setCircle] = useState("CLOSE_CIRCLE");
   const [strength, setStrength] = useState("4");
   const [occupation, setOccupation] = useState("");
@@ -78,6 +80,7 @@ export default function BankNamaPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<{
     displayName: string;
+    relationshipType: string;
     circle: string;
     relationshipStrength: string;
     occupation: string;
@@ -139,6 +142,7 @@ export default function BankNamaPage() {
     setEditingId(c.id);
     setEditDraft({
       displayName: c.displayName,
+      relationshipType: c.relationshipType ?? "",
       circle: c.circle ?? "",
       relationshipStrength: c.relationshipStrength ? String(c.relationshipStrength) : "",
       occupation: c.occupation ?? "",
@@ -162,6 +166,7 @@ export default function BankNamaPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           displayName: editDraft.displayName,
+          relationshipType: editDraft.relationshipType || null,
           circle: editDraft.circle || null,
           relationshipStrength: editDraft.relationshipStrength
             ? Number(editDraft.relationshipStrength)
@@ -189,6 +194,27 @@ export default function BankNamaPage() {
       } else {
         const err = await res.json();
         setStatusMsg(err.error ?? "Gagal menyimpan perubahan.");
+      }
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function quickTypeChange(c: ContactItem, nextType: string) {
+    setSavingId(c.id);
+    try {
+      const res = await fetch(`/api/contacts/${c.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ relationshipType: nextType || null }),
+      });
+      if (res.ok) {
+        setStatusMsg(
+          nextType
+            ? `Kategori "${c.displayName}" diubah ke ${nextType}.`
+            : `Kategori "${c.displayName}" dikosongkan.`
+        );
+        await loadContacts();
       }
     } finally {
       setSavingId(null);
@@ -223,6 +249,7 @@ export default function BankNamaPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         displayName: name,
+        relationshipType: relationshipTypeAdd || undefined,
         circle,
         relationshipStrength: Number(strength),
         occupation: occupation || undefined,
@@ -231,6 +258,7 @@ export default function BankNamaPage() {
     });
     if (res.ok) {
       setName("");
+      setRelationshipTypeAdd("");
       setOccupation("");
       setEstAlpAdd("");
       setShowAdd(false);
@@ -312,7 +340,7 @@ export default function BankNamaPage() {
       {showAdd && (
         <form
           onSubmit={handleQuickAdd}
-          className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-5 gap-3"
+          className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-6 gap-3"
         >
           <input
             type="text"
@@ -322,6 +350,18 @@ export default function BankNamaPage() {
             onChange={(e) => setName(e.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
+          <select
+            value={relationshipTypeAdd}
+            onChange={(e) => setRelationshipTypeAdd(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+          >
+            <option value="">Kategori (Opsional)</option>
+            {CONTACT_TYPE_OPTIONS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
           <select
             value={circle}
             onChange={(e) => setCircle(e.target.value)}
@@ -476,6 +516,7 @@ export default function BankNamaPage() {
                   Nama <ArrowUpDown className="w-3 h-3" />
                 </span>
               </th>
+              <th className="px-3 py-3">Kategori</th>
               <th className="px-3 py-3">Circle</th>
               <th className="px-3 py-3 cursor-pointer" onClick={() => toggleSort("relationshipStrength")}>
                 <span className="inline-flex items-center gap-1">
@@ -504,13 +545,13 @@ export default function BankNamaPage() {
           <tbody className="divide-y divide-slate-200">
             {loading ? (
               <tr>
-                <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
+                <td colSpan={9} className="px-4 py-6 text-center text-slate-500">
                   Memuat data...
                 </td>
               </tr>
             ) : contacts.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                   Tidak ada kontak yang sesuai filter.
                 </td>
               </tr>
@@ -549,6 +590,45 @@ export default function BankNamaPage() {
                             <div className="text-xs text-slate-500 font-normal">{c.occupation}</div>
                           )}
                         </>
+                      )}
+                    </td>
+
+                    <td className="px-3 py-2.5">
+                      {isEditing ? (
+                        <select
+                          value={editDraft.relationshipType}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, relationshipType: e.target.value })
+                          }
+                          className="rounded border border-slate-300 px-2 py-1 text-xs bg-white"
+                        >
+                          <option value="">-</option>
+                          {CONTACT_TYPE_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <select
+                          value={c.relationshipType ?? ""}
+                          disabled={savingId === c.id}
+                          onChange={(e) => quickTypeChange(c, e.target.value)}
+                          className={`rounded border px-2 py-1 text-xs font-medium ${
+                            c.relationshipType === "Executive"
+                              ? "bg-indigo-50 border-indigo-200 text-indigo-800"
+                              : c.relationshipType === "Nasabah"
+                                ? "bg-sky-50 border-sky-200 text-sky-800"
+                                : "bg-slate-50 border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          <option value="">-</option>
+                          {CONTACT_TYPE_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
                       )}
                     </td>
 
