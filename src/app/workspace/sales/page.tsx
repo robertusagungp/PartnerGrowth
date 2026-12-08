@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SALES_STAGES } from "@/domain/constants";
 import { formatIDR } from "@/lib/formatters";
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from "lucide-react";
@@ -43,6 +43,42 @@ const MONTH_NAMES_ID = [
   "November",
   "Desember",
 ];
+
+function NextActionTextarea({
+  value,
+  onSave,
+}: {
+  value: string | null;
+  onSave: (nextValue: string | null) => void;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  function syncHeight(el: HTMLTextAreaElement | null) {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }
+
+  useEffect(() => {
+    syncHeight(ref.current);
+  }, [value]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={2}
+      defaultValue={value ?? ""}
+      placeholder="Langkah berikutnya..."
+      onInput={(e) => syncHeight(e.currentTarget)}
+      onBlur={(e) => {
+        if (e.target.value !== (value ?? "")) {
+          onSave(e.target.value || null);
+        }
+      }}
+      className="w-56 min-w-[14rem] rounded border border-slate-200 px-2 py-1 text-xs leading-relaxed bg-white focus:border-blue-500 focus:outline-none resize-y overflow-hidden whitespace-pre-wrap break-words"
+    />
+  );
+}
 
 export default function SalesPipelinePage() {
   const [opps, setOpps] = useState<SalesOpp[]>([]);
@@ -328,16 +364,10 @@ export default function SalesPipelinePage() {
                     />
                   </td>
                   <td className="px-4 py-3">
-                    <input
-                      type="text"
-                      defaultValue={o.nextAction ?? ""}
-                      placeholder="Langkah berikutnya..."
-                      onBlur={(e) => {
-                        if (e.target.value !== (o.nextAction ?? "")) {
-                          patchOpp(o.id, { nextAction: e.target.value || null });
-                        }
-                      }}
-                      className="w-44 rounded border border-slate-200 px-2 py-1 text-xs bg-white focus:border-blue-500 focus:outline-none"
+                    <NextActionTextarea
+                      key={`${o.id}-${o.nextAction ?? ""}`}
+                      value={o.nextAction}
+                      onSave={(nextAction) => patchOpp(o.id, { nextAction })}
                     />
                   </td>
                 </tr>
