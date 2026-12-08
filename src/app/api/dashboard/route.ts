@@ -28,7 +28,14 @@ export async function GET() {
         stage: true,
         estimatedEligibleAlp: true,
         probability: true,
+        plannedActivityAt: true,
         nextAction: true,
+        contact: {
+          select: {
+            displayName: true,
+            relationshipType: true,
+          },
+        },
       },
     }),
     prisma.recruitmentOpportunity.findMany({
@@ -90,6 +97,30 @@ export async function GET() {
 
   const oppsWithoutNextStep = openSales.filter((o) => !o.nextAction);
 
+  const scheduledPipeline = openSales
+    .filter((o) => o.plannedActivityAt !== null)
+    .sort((a, b) => a.plannedActivityAt!.getTime() - b.plannedActivityAt!.getTime())
+    .map((o) => ({
+      id: o.id,
+      title: o.title,
+      stage: o.stage,
+      plannedActivityAt: o.plannedActivityAt!.toISOString(),
+      nextAction: o.nextAction,
+      contactName: o.contact.displayName,
+      relationshipType: o.contact.relationshipType,
+    }));
+
+  const aggregateSalesByStage = (items: typeof salesOpps) =>
+    Object.entries(
+      items.reduce<Record<string, { count: number; alp: number }>>((acc, o) => {
+        const cur = acc[o.stage] ?? { count: 0, alp: 0 };
+        cur.count += 1;
+        cur.alp += Number(o.estimatedEligibleAlp);
+        acc[o.stage] = cur;
+        return acc;
+      }, {})
+    ).map(([stage, v]) => ({ stage, ...v }));
+
   return NextResponse.json({
     kpis: {
       totalContacts,
@@ -107,19 +138,25 @@ export async function GET() {
     priorities: {
       overdueFollowUps: overdueTasks,
       upcomingActivities,
+      scheduledPipeline,
       opportunitiesWithoutNextStep: oppsWithoutNextStep.slice(0, 5),
       onboardingCompleted: profile?.onboardingCompleted ?? false,
     },
     funnels: {
-      salesByStage: Object.entries(
-        salesOpps.reduce<Record<string, { count: number; alp: number }>>((acc, o) => {
-          const cur = acc[o.stage] ?? { count: 0, alp: 0 };
-          cur.count += 1;
-          cur.alp += Number(o.estimatedEligibleAlp);
-          acc[o.stage] = cur;
-          return acc;
-        }, {})
-      ).map(([stage, v]) => ({ stage, ...v })),
+      salesByStage: aggregateSalesByStage(salesOpps),
+      salesByStageExecutive: aggregateSalesByStage(
+        salesOpps.filter((o) => o.contact.relationshipType === "Executive")
+      ),
+      salesByStageNasabah: aggregateSalesByStage(
+        salesOpps.filter((o) => o.contact.relationshipType === "Nasabah")
+      ),
+      salesByStageUncategorized: aggregateSalesByStage(
+        salesOpps.filter(
+          (o) =>
+            o.contact.relationshipType !== "Executive" &&
+            o.contact.relationshipType !== "Nasabah"
+        )
+      ),
       recruitmentByStage: Object.entries(
         recruitmentOpps.reduce<Record<string, number>>((acc, r) => {
           acc[r.stage] = (acc[r.stage] ?? 0) + 1;

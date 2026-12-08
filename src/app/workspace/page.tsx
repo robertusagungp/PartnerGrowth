@@ -2,8 +2,24 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { formatIDR, formatDateTimeJakarta } from "@/lib/formatters";
+import { formatIDR, formatDateJakarta, formatDateTimeJakarta } from "@/lib/formatters";
 import { Plus, AlertCircle, Calendar, ArrowUpRight } from "lucide-react";
+
+interface SalesFunnelStage {
+  stage: string;
+  count: number;
+  alp: number;
+}
+
+interface ScheduledPipelineItem {
+  id: string;
+  title: string;
+  stage: string;
+  plannedActivityAt: string;
+  nextAction: string | null;
+  contactName: string;
+  relationshipType: string | null;
+}
 
 interface DashboardData {
   kpis: {
@@ -20,11 +36,15 @@ interface DashboardData {
   priorities: {
     overdueFollowUps: Array<{ id: string; title: string; dueAt: string; contact?: { displayName: string } }>;
     upcomingActivities: Array<{ id: string; title: string; scheduledAt: string; activityType: string }>;
+    scheduledPipeline?: ScheduledPipelineItem[];
     opportunitiesWithoutNextStep: Array<{ id: string; title: string; stage: string }>;
     onboardingCompleted: boolean;
   };
   funnels: {
-    salesByStage: Array<{ stage: string; count: number; alp: number }>;
+    salesByStage: SalesFunnelStage[];
+    salesByStageExecutive?: SalesFunnelStage[];
+    salesByStageNasabah?: SalesFunnelStage[];
+    salesByStageUncategorized?: SalesFunnelStage[];
     recruitmentByStage: Array<{ stage: string; count: number }>;
   };
 }
@@ -50,6 +70,16 @@ export default function WorkspaceDashboardPage() {
 
   const k = data.kpis;
   const isEmpty = k.totalContacts === 0 && k.activeCustomerProspects === 0;
+  const execStages = data.funnels.salesByStageExecutive ?? [];
+  const nasabahStages = data.funnels.salesByStageNasabah ?? [];
+  const uncategorizedStages = data.funnels.salesByStageUncategorized ?? [];
+  const scheduledPipeline = data.priorities.scheduledPipeline ?? [];
+  const todayJakarta = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 
   return (
     <div className="space-y-6">
@@ -119,18 +149,31 @@ export default function WorkspaceDashboardPage() {
 
       {/* Sales Funnel Summary */}
       {data.funnels.salesByStage.length > 0 && (
-        <section className="bg-white border border-slate-200 rounded-xl p-5">
-          <h2 className="text-base font-semibold text-slate-900 mb-3">
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <h2 className="text-base font-semibold text-slate-900">
             Ringkasan Sales Funnel (Sinkron dengan Bank Nama & Pipeline)
           </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-            {data.funnels.salesByStage.map((f) => (
-              <div key={f.stage} className="border border-slate-200 rounded-lg p-3 bg-slate-50">
-                <div className="text-xs text-slate-500 truncate">{f.stage}</div>
-                <div className="text-lg font-semibold text-slate-900 mt-0.5">{f.count}</div>
-                <div className="text-[11px] text-slate-600">{formatIDR(f.alp)}</div>
-              </div>
-            ))}
+          <div className="space-y-4">
+            <FunnelStageGroup
+              title="Executive"
+              badgeClass="bg-indigo-50 border-indigo-200 text-indigo-800"
+              stages={execStages}
+              emptyText="Belum ada peluang pada kategori Executive."
+            />
+            <FunnelStageGroup
+              title="Nasabah"
+              badgeClass="bg-sky-50 border-sky-200 text-sky-800"
+              stages={nasabahStages}
+              emptyText="Belum ada peluang pada kategori Nasabah."
+            />
+            {uncategorizedStages.length > 0 && (
+              <FunnelStageGroup
+                title="Belum Dikategorikan"
+                badgeClass="bg-slate-100 border-slate-200 text-slate-700"
+                stages={uncategorizedStages}
+                emptyText=""
+              />
+            )}
           </div>
         </section>
       )}
@@ -175,13 +218,74 @@ export default function WorkspaceDashboardPage() {
         </section>
 
         <section className="bg-white border border-slate-200 rounded-xl p-5">
-          <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2 mb-3">
-            <Calendar className="w-4 h-4 text-blue-700" /> Aktivitas Mendatang
-          </h2>
-          {data.priorities.upcomingActivities.length === 0 ? (
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-blue-700" /> Aktivitas Mendatang
+            </h2>
+            <Link
+              href="/workspace/sales"
+              className="text-xs font-medium text-blue-700 hover:underline inline-flex items-center gap-1"
+            >
+              Kalender Pipeline <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+          {scheduledPipeline.length === 0 && data.priorities.upcomingActivities.length === 0 ? (
             <p className="text-sm text-slate-500">Belum ada jadwal aktivitas mendatang.</p>
           ) : (
             <ul className="space-y-2 text-sm">
+              {scheduledPipeline.map((s) => {
+                const dateKey = new Intl.DateTimeFormat("en-CA", {
+                  timeZone: "Asia/Jakarta",
+                  year: "numeric",
+                  month: "2-digit",
+                  day: "2-digit",
+                }).format(new Date(s.plannedActivityAt));
+                const isOverdue = dateKey < todayJakarta;
+
+                return (
+                  <li
+                    key={`pipe-${s.id}`}
+                    className={`flex items-start justify-between gap-3 border rounded-lg px-3 py-2 ${
+                      isOverdue ? "bg-red-50/70 border-red-200" : "border-slate-200"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-slate-900">{s.contactName}</span>
+                        {s.relationshipType && (
+                          <span
+                            className={`text-[11px] px-1.5 py-0.5 rounded border font-medium ${
+                              s.relationshipType === "Executive"
+                                ? "bg-indigo-50 border-indigo-200 text-indigo-800"
+                                : s.relationshipType === "Nasabah"
+                                  ? "bg-sky-50 border-sky-200 text-sky-800"
+                                  : "bg-slate-50 border-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {s.relationshipType}
+                          </span>
+                        )}
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                          {s.stage}
+                        </span>
+                      </div>
+                      {s.nextAction && (
+                        <div className="text-xs text-slate-600 mt-0.5 whitespace-pre-wrap break-words">
+                          {s.nextAction}
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      className={`text-xs shrink-0 font-medium ${
+                        isOverdue ? "text-red-700" : "text-slate-600"
+                      }`}
+                    >
+                      {formatDateJakarta(s.plannedActivityAt)}
+                      {isOverdue ? " (Terlambat)" : ""}
+                    </span>
+                  </li>
+                );
+              })}
               {data.priorities.upcomingActivities.map((a) => (
                 <li
                   key={a.id}
@@ -200,6 +304,49 @@ export default function WorkspaceDashboardPage() {
           )}
         </section>
       </div>
+    </div>
+  );
+}
+
+function FunnelStageGroup({
+  title,
+  badgeClass,
+  stages,
+  emptyText,
+}: {
+  title: string;
+  badgeClass: string;
+  stages: SalesFunnelStage[];
+  emptyText: string;
+}) {
+  const totalCount = stages.reduce((sum, s) => sum + s.count, 0);
+  const totalAlp = stages.reduce((sum, s) => sum + s.alp, 0);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border ${badgeClass}`}>
+          {title}
+        </span>
+        {totalCount > 0 && (
+          <span className="text-xs text-slate-500">
+            Total: <strong>{totalCount}</strong> peluang · <strong>{formatIDR(totalAlp)}</strong>
+          </span>
+        )}
+      </div>
+      {stages.length === 0 ? (
+        <p className="text-xs text-slate-400">{emptyText}</p>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+          {stages.map((f) => (
+            <div key={f.stage} className="border border-slate-200 rounded-lg p-3 bg-slate-50">
+              <div className="text-xs text-slate-500 truncate">{f.stage}</div>
+              <div className="text-lg font-semibold text-slate-900 mt-0.5">{f.count}</div>
+              <div className="text-[11px] text-slate-600">{formatIDR(f.alp)}</div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
