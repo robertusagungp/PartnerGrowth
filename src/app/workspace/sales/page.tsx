@@ -306,7 +306,7 @@ export default function SalesPipelinePage() {
                     >
                       {SALES_STAGES.map((s) => (
                         <option key={s.key} value={s.key}>
-                          {s.key}
+                          {s.label}
                         </option>
                       ))}
                     </select>
