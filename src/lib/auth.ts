@@ -98,7 +98,8 @@ export async function getSessionActor(): Promise<SessionActor | null> {
       session.revokedAt !== null ||
       session.expiresAt < new Date() ||
       session.tokenHash !== hashToken(rawToken) ||
-      !session.user.isActive
+      !session.user.isActive ||
+      session.user.accountStatus !== "ACTIVE"
     ) {
       return null;
     }

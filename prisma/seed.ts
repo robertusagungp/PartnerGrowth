@@ -54,8 +54,30 @@ async function main() {
 
   const demoPasswordHash = await bcrypt.hash("DemoPass123!", 12);
 
-  // Synthetic Demo User A (Business Partner)
+  // Synthetic Demo Owner (PLATFORM_ADMIN)
+  const adminRole = await prisma.role.findUniqueOrThrow({ where: { code: "PLATFORM_ADMIN" } });
   const bpRole = await prisma.role.findUniqueOrThrow({ where: { code: "BUSINESS_PARTNER" } });
+  const ownerUser = await prisma.user.upsert({
+    where: { email: "owner.demo@partnergrowth.local" },
+    update: {},
+    create: {
+      email: "owner.demo@partnergrowth.local",
+      passwordHash: demoPasswordHash,
+      fullName: "Owner Platform (Demo Admin)",
+      accountStatus: "ACTIVE",
+      referralCode: "PG-OWNER1",
+      profile: { create: { onboardingCompleted: true, onboardingStep: 10 } },
+      partnerProfile: { create: { careerLevelId: levelBP.id, isAgencyAuthorized: true } },
+      userRoles: {
+        create: [
+          { roleId: adminRole.id, assignedBy: "SEED" },
+          { roleId: bpRole.id, assignedBy: "SEED" },
+        ],
+      },
+    },
+  });
+
+  // Synthetic Demo User A (Business Partner under Owner)
   const userA = await prisma.user.upsert({
     where: { email: "andi.demo@partnergrowth.local" },
     update: {},
@@ -63,9 +85,31 @@ async function main() {
       email: "andi.demo@partnergrowth.local",
       passwordHash: demoPasswordHash,
       fullName: "Andi Pratama (Demo BP)",
+      accountStatus: "ACTIVE",
+      referralCode: "PG-ANDIBP",
+      approvedById: ownerUser.id,
+      approvedAt: new Date(),
       profile: { create: { onboardingCompleted: true, onboardingStep: 10 } },
       partnerProfile: { create: { careerLevelId: levelBP.id, isAgencyAuthorized: true } },
       userRoles: { create: { roleId: bpRole.id, assignedBy: "SEED" } },
+    },
+  });
+
+  await prisma.partnerRelationship.upsert({
+    where: {
+      uplineId_downlineId_basis: {
+        uplineId: ownerUser.id,
+        downlineId: userA.id,
+        basis: "REPORTING_UPLINE",
+      },
+    },
+    update: {},
+    create: {
+      uplineId: ownerUser.id,
+      downlineId: userA.id,
+      basis: "REPORTING_UPLINE",
+      canViewTeamMetrics: true,
+      canCoach: true,
     },
   });
 
@@ -78,6 +122,10 @@ async function main() {
       email: "budi.demo@partnergrowth.local",
       passwordHash: demoPasswordHash,
       fullName: "Budi Santoso (Demo BE)",
+      accountStatus: "ACTIVE",
+      referralCode: "PG-BUDIBE",
+      approvedById: ownerUser.id,
+      approvedAt: new Date(),
       profile: { create: { onboardingCompleted: true, onboardingStep: 10 } },
       partnerProfile: { create: { careerLevelId: levelBE.id, isAgencyAuthorized: true } },
       userRoles: { create: { roleId: beRole.id, assignedBy: "SEED" } },

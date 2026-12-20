@@ -18,7 +18,7 @@ export async function POST(req: Request) {
       include: { userRoles: { include: { role: true } } },
     });
 
-    if (!user || !user.isActive || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
       await recordAuditLog({
         actorId: user?.id ?? null,
         action: "LOGIN_FAILED",
@@ -26,6 +26,57 @@ export async function POST(req: Request) {
         outcome: "FAILURE",
       });
       return NextResponse.json({ error: "Email atau kata sandi salah" }, { status: 401 });
+    }
+
+    if (user.accountStatus === "PENDING_APPROVAL") {
+      await recordAuditLog({
+        actorId: user.id,
+        action: "LOGIN_BLOCKED_PENDING_APPROVAL",
+        resourceType: "Session",
+        outcome: "DENY",
+      });
+      return NextResponse.json(
+        {
+          error:
+            "Akun Anda masih menunggu persetujuan Owner. Silakan tunggu konfirmasi dari Leader atau Owner Anda.",
+          accountStatus: "PENDING_APPROVAL",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (user.accountStatus === "REJECTED") {
+      await recordAuditLog({
+        actorId: user.id,
+        action: "LOGIN_BLOCKED_REJECTED",
+        resourceType: "Session",
+        outcome: "DENY",
+      });
+      return NextResponse.json(
+        {
+          error: user.rejectionReason
+            ? `Pengajuan akun Anda ditolak oleh Owner: ${user.rejectionReason}`
+            : "Pengajuan akun Anda ditolak oleh Owner. Silakan hubungi Leader Anda.",
+          accountStatus: "REJECTED",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (user.accountStatus === "SUSPENDED" || !user.isActive) {
+      await recordAuditLog({
+        actorId: user.id,
+        action: "LOGIN_BLOCKED_SUSPENDED",
+        resourceType: "Session",
+        outcome: "DENY",
+      });
+      return NextResponse.json(
+        {
+          error: "Akun Anda sedang dinonaktifkan. Silakan hubungi Owner Platform.",
+          accountStatus: "SUSPENDED",
+        },
+        { status: 403 }
+      );
     }
 
     await createSessionForUser(user.id, req.headers.get("user-agent") ?? undefined);

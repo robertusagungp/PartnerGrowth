@@ -2,42 +2,74 @@ import { NextResponse } from "next/server";
 import { getSessionActor } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasAnyRole } from "@/services/authorization";
+import { ensureUserReferralCode, LEADER_ELIGIBLE_ROLES } from "@/services/user-hierarchy";
 import Decimal from "decimal.js";
 
 export async function GET() {
   const actor = await getSessionActor();
   if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  if (!hasAnyRole(actor, ["BUSINESS_PARTNER", "DELEGATED_COACH", "PLATFORM_ADMIN"])) {
+  if (!hasAnyRole(actor, LEADER_ELIGIBLE_ROLES)) {
     return NextResponse.json(
-      { error: "Fitur My Network hanya tersedia untuk Business Partner / Coach terotorisasi." },
+      { error: "Fitur My Network hanya tersedia untuk Leader (BP/BE/Coach/Owner) terotorisasi." },
       { status: 403 }
     );
   }
 
   const now = new Date();
-  // Fetch direct authorized relationships (never exposing private Bank Nama or personal commissions)
-  const edges = await prisma.partnerRelationship.findMany({
-    where: {
-      uplineId: actor.userId,
-      canViewTeamMetrics: true,
-      effectiveFrom: { lte: now },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
-    },
-    include: {
-      downline: {
-        select: {
-          id: true,
-          fullName: true,
-          profile: { select: { onboardingCompleted: true, onboardingStep: true } },
-          partnerProfile: { include: { careerLevel: true } },
+  const [referralCode, myUplineEdge, edges, nominations] = await Promise.all([
+    ensureUserReferralCode(actor.userId),
+    prisma.partnerRelationship.findFirst({
+      where: {
+        downlineId: actor.userId,
+        basis: "REPORTING_UPLINE",
+        effectiveTo: null,
+      },
+      include: {
+        upline: { select: { id: true, fullName: true } },
+      },
+    }),
+    // Fetch direct authorized relationships (never exposing private Bank Nama or personal commissions)
+    prisma.partnerRelationship.findMany({
+      where: {
+        uplineId: actor.userId,
+        canViewTeamMetrics: true,
+        effectiveFrom: { lte: now },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+      },
+      include: {
+        downline: {
+          select: {
+            id: true,
+            fullName: true,
+            accountStatus: true,
+            profile: { select: { onboardingCompleted: true, onboardingStep: true } },
+            partnerProfile: { include: { careerLevel: true } },
+          },
         },
       },
-    },
-  });
+    }),
+    prisma.user.findMany({
+      where: { requestedUplineId: actor.userId },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        accountStatus: true,
+        requestedRole: true,
+        registrationNote: true,
+        rejectionReason: true,
+        createdAt: true,
+        approvedAt: true,
+      },
+    }),
+  ]);
 
-  // Deduplicate partner IDs across relationship bases to prevent double counting
-  const uniquePartnerIds = Array.from(new Set(edges.map((e) => e.downlineId)));
+  // Deduplicate active partner IDs across relationship bases to prevent double counting
+  const uniquePartnerIds = Array.from(
+    new Set(edges.filter((e) => e.downline.accountStatus === "ACTIVE").map((e) => e.downlineId))
+  );
 
   const [alpRecords, activityCounts, coachingSessions] = await Promise.all([
     uniquePartnerIds.length > 0
@@ -94,7 +126,12 @@ export async function GET() {
     .toFixed(2);
 
   return NextResponse.json({
+    referralCode,
+    myUpline: myUplineEdge
+      ? { id: myUplineEdge.upline.id, fullName: myUplineEdge.upline.fullName }
+      : null,
     partners,
+    nominations,
     totalPartners: partners.length,
     totalTeamVerifiedAlp,
     coachingSessions,

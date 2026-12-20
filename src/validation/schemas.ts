@@ -1,10 +1,68 @@
 import { z } from "zod";
 
-export const registerSchema = z.object({
+export const registerSchema = z
+  .object({
+    email: z.string().email("Email tidak valid").max(255),
+    password: z.string().min(8, "Kata sandi minimal 8 karakter").max(128),
+    fullName: z.string().min(2, "Nama lengkap minimal 2 karakter").max(120),
+    phone: z.string().max(40).optional().nullable(),
+    leaderCode: z.string().max(40).optional(),
+    inviteToken: z.string().max(128).optional(),
+    registrationNote: z.string().max(500).optional().nullable(),
+  })
+  .refine((data) => Boolean(data.leaderCode?.trim() || data.inviteToken?.trim()), {
+    message: "Kode Leader atau Token Undangan wajib diisi agar hierarki upline jelas.",
+    path: ["leaderCode"],
+  });
+
+export const assignableBusinessRoleEnum = z.enum([
+  "PROSPECTIVE_PARTNER",
+  "BUSINESS_EXECUTIVE",
+  "BUSINESS_PARTNER",
+  "DELEGATED_COACH",
+]);
+
+export const adminCreateUserSchema = z.object({
+  fullName: z.string().min(2, "Nama lengkap minimal 2 karakter").max(120),
   email: z.string().email("Email tidak valid").max(255),
   password: z.string().min(8, "Kata sandi minimal 8 karakter").max(128),
+  phone: z.string().max(40).optional().nullable(),
+  role: assignableBusinessRoleEnum.default("PROSPECTIVE_PARTNER"),
+  uplineId: z.string().uuid("Leader / Upline wajib dipilih"),
+  recruiterId: z.string().uuid().optional().nullable(),
+  registrationNote: z.string().max(500).optional().nullable(),
+});
+
+export const adminApproveUserSchema = z.object({
+  uplineId: z.string().uuid("Leader / Upline wajib ditentukan sebelum approval"),
+  recruiterId: z.string().uuid().optional().nullable(),
+  role: assignableBusinessRoleEnum.default("PROSPECTIVE_PARTNER"),
+  note: z.string().max(500).optional().nullable(),
+});
+
+export const adminRejectUserSchema = z.object({
+  reason: z.string().min(3, "Alasan penolakan minimal 3 karakter").max(500),
+});
+
+export const adminUpdateUserSchema = z.object({
+  fullName: z.string().min(2).max(120).optional(),
+  phone: z.string().max(40).optional().nullable(),
+  role: assignableBusinessRoleEnum.optional(),
+  uplineId: z.string().uuid().optional().nullable(),
+  recruiterId: z.string().uuid().optional().nullable(),
+  accountStatus: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
+});
+
+export const leaderNominateUserSchema = z.object({
   fullName: z.string().min(2, "Nama lengkap minimal 2 karakter").max(120),
-  inviteToken: z.string().optional(),
+  email: z.string().email("Email tidak valid").max(255),
+  password: z.string().min(8, "Kata sandi awal minimal 8 karakter").max(128),
+  phone: z.string().max(40).optional().nullable(),
+  intendedRole: z
+    .enum(["PROSPECTIVE_PARTNER", "BUSINESS_EXECUTIVE"])
+    .default("PROSPECTIVE_PARTNER"),
+  uplineId: z.string().uuid().optional().nullable(),
+  registrationNote: z.string().max(500).optional().nullable(),
 });
 
 export const loginSchema = z.object({

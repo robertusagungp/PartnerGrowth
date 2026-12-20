@@ -27,21 +27,41 @@ enum InvitationStatus {
   EXPIRED
 }
 
-model User {
-  id           String    @id @default(uuid())
-  email        String    @unique
-  passwordHash String
-  fullName     String
-  isActive     Boolean   @default(true)
-  emailVerifiedAt DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+enum AccountStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  REJECTED
+  SUSPENDED
+}
 
+model User {
+  id                String        @id @default(uuid())
+  email             String        @unique
+  passwordHash      String
+  fullName          String
+  isActive          Boolean       @default(true)
+  accountStatus     AccountStatus @default(ACTIVE)
+  referralCode      String?       @unique
+  requestedUplineId String?
+  requestedRole     RoleCode?
+  registrationNote  String?
+  approvedById      String?
+  approvedAt        DateTime?
+  rejectedById      String?
+  rejectedAt        DateTime?
+  rejectionReason   String?
+  emailVerifiedAt   DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  requestedUpline    User?               @relation("RequestedUpline", fields: [requestedUplineId], references: [id], onDelete: SetNull)
+  requestedDownlines User[]              @relation("RequestedUpline")
   profile            UserProfile?
   userRoles          UserRole[]
   sessions           Session[]
   partnerProfile     PartnerProfile?
   sentInvitations    PartnerInvitation[] @relation("InvitedBy")
+  uplineInvitations  PartnerInvitation[] @relation("InvitationUpline")
   acceptedInvitation PartnerInvitation?  @relation("AcceptedBy")
 
   uplineEdges   PartnerRelationship[] @relation("DownlinePartner")
@@ -67,6 +87,8 @@ model User {
   deletionRequests         DataDeletionRequest[]
 
   @@index([email])
+  @@index([accountStatus])
+  @@index([requestedUplineId])
 }
 
 model Session {
@@ -153,8 +175,13 @@ model PartnerInvitation {
   id              String           @id @default(uuid())
   tokenHash       String           @unique
   inviteeEmail    String
+  inviteeFullName String?
+  inviteePhone    String?
   intendedRole    RoleCode         @default(PROSPECTIVE_PARTNER)
   invitedById     String
+  uplineId        String?
+  approvedById    String?
+  approvedAt      DateTime?
   acceptedById    String?          @unique
   status          InvitationStatus @default(PENDING)
   expiresAt       DateTime
@@ -163,10 +190,12 @@ model PartnerInvitation {
   createdAt       DateTime         @default(now())
 
   invitedBy  User  @relation("InvitedBy", fields: [invitedById], references: [id])
+  upline     User? @relation("InvitationUpline", fields: [uplineId], references: [id], onDelete: SetNull)
   acceptedBy User? @relation("AcceptedBy", fields: [acceptedById], references: [id])
 
   @@index([inviteeEmail, status])
   @@index([invitedById])
+  @@index([uplineId])
 }
 
 enum RelationshipBasis {

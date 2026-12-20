@@ -7,9 +7,12 @@ import { hasAnyRole } from "@/services/authorization";
 import { recordAuditLog } from "@/services/audit";
 
 const createInviteSchema = z.object({
-  inviteeEmail: z.string().email(),
+  inviteeEmail: z.string().email("Email tidak valid"),
+  inviteeFullName: z.string().max(120).optional().nullable(),
+  inviteePhone: z.string().max(40).optional().nullable(),
+  uplineId: z.string().uuid("Leader / Upline wajib dipilih"),
   intendedRole: z
-    .enum(["PROSPECTIVE_PARTNER", "BUSINESS_EXECUTIVE", "BUSINESS_PARTNER"])
+    .enum(["PROSPECTIVE_PARTNER", "BUSINESS_EXECUTIVE", "BUSINESS_PARTNER", "DELEGATED_COACH"])
     .default("PROSPECTIVE_PARTNER"),
   expiresInDays: z.number().int().min(1).max(30).default(7),
 });
@@ -18,13 +21,17 @@ export async function GET() {
   const actor = await getSessionActor();
   if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const isOwner = hasAnyRole(actor, ["PLATFORM_ADMIN"]);
   const invitations = await prisma.partnerInvitation.findMany({
-    where: { invitedById: actor.userId },
+    where: isOwner ? {} : { invitedById: actor.userId },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
       inviteeEmail: true,
+      inviteeFullName: true,
       intendedRole: true,
+      uplineId: true,
+      upline: { select: { id: true, fullName: true } },
       status: true,
       expiresAt: true,
       acceptedAt: true,
@@ -40,7 +47,9 @@ export async function POST(req: Request) {
   const actor = await getSessionActor();
   if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  if (!hasAnyRole(actor, ["PLATFORM_ADMIN", "BUSINESS_PARTNER"])) {
+  // Only Owner (PLATFORM_ADMIN) may issue pre-approved direct invitation tokens.
+  // Leaders nominate users via /api/network/nominations or share their referral link so Owner approves first.
+  if (!hasAnyRole(actor, ["PLATFORM_ADMIN"])) {
     await recordAuditLog({
       actorId: actor.userId,
       action: "INVITATION_CREATE_DENIED",
@@ -48,7 +57,10 @@ export async function POST(req: Request) {
       outcome: "DENY",
     });
     return NextResponse.json(
-      { error: "Hanya Business Partner atau Admin yang dapat membuat undangan." },
+      {
+        error:
+          "Hanya Owner Platform yang dapat membuat token undangan langsung. Gunakan menu Pengajuan Anggota atau Link Referral Leader untuk persetujuan Owner.",
+      },
       { status: 403 }
     );
   }
@@ -56,17 +68,20 @@ export async function POST(req: Request) {
   const body = await req.json();
   const parsed = createInviteSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Input undangan tidak valid" }, { status: 400 });
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Input undangan tidak valid" },
+      { status: 400 }
+    );
   }
 
-  // Only Platform Admin can invite directly as BUSINESS_PARTNER
-  if (
-    parsed.data.intendedRole === "BUSINESS_PARTNER" &&
-    !hasAnyRole(actor, ["PLATFORM_ADMIN"])
-  ) {
+  const upline = await prisma.user.findUnique({
+    where: { id: parsed.data.uplineId },
+    select: { id: true, fullName: true, isActive: true, accountStatus: true },
+  });
+  if (!upline || !upline.isActive || upline.accountStatus !== "ACTIVE") {
     return NextResponse.json(
-      { error: "Hanya Platform Admin yang dapat mengundang langsung sebagai Business Partner." },
-      { status: 403 }
+      { error: "Leader / Upline tidak ditemukan atau tidak aktif." },
+      { status: 400 }
     );
   }
 
@@ -78,8 +93,13 @@ export async function POST(req: Request) {
     data: {
       tokenHash,
       inviteeEmail: parsed.data.inviteeEmail.trim().toLowerCase(),
+      inviteeFullName: parsed.data.inviteeFullName?.trim() || null,
+      inviteePhone: parsed.data.inviteePhone?.trim() || null,
       intendedRole: parsed.data.intendedRole,
       invitedById: actor.userId,
+      uplineId: upline.id,
+      approvedById: actor.userId,
+      approvedAt: new Date(),
       expiresAt,
     },
   });
@@ -90,7 +110,7 @@ export async function POST(req: Request) {
     resourceType: "PartnerInvitation",
     resourceId: invitation.id,
     outcome: "SUCCESS",
-    context: { intendedRole: invitation.intendedRole },
+    context: { intendedRole: invitation.intendedRole, uplineId: upline.id },
   });
 
   return NextResponse.json(
@@ -99,8 +119,9 @@ export async function POST(req: Request) {
         id: invitation.id,
         inviteeEmail: invitation.inviteeEmail,
         intendedRole: invitation.intendedRole,
+        uplineName: upline.fullName,
         expiresAt: invitation.expiresAt,
-        rawToken, // Returned once to inviter for sharing
+        rawToken, // Returned once to Owner for sharing
       },
     },
     { status: 201 }

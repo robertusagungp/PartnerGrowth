@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "next dev -p 3210",
     "build": "prisma generate && next build",
+    "vercel-build": "prisma generate && (prisma migrate deploy || prisma db push --skip-generate) && next build",
     "postinstall": "prisma generate",
     "start": "next start -p 3210",
     "lint": "next lint",
