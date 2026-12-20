@@ -147,6 +147,8 @@ export default function OwnerAdminPage() {
 
   // Edit user modal state
   const [editingUser, setEditingUser] = useState<AdminUserRow | null>(null);
+  const [editFullName, setEditFullName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
   const [editUplineId, setEditUplineId] = useState("");
   const [editRole, setEditRole] = useState<BusinessRole>("PROSPECTIVE_PARTNER");
   const [editStatus, setEditStatus] = useState<"ACTIVE" | "SUSPENDED">("ACTIVE");
@@ -294,22 +296,36 @@ export default function OwnerAdminPage() {
     setBusyId(editingUser.id);
     setError(null);
     try {
+      const isEditingOwner = editingUser.roles.includes("PLATFORM_ADMIN");
+      const payload = isEditingOwner
+        ? {
+            fullName: editFullName.trim(),
+            phone: editPhone.trim() || null,
+          }
+        : {
+            fullName: editFullName.trim(),
+            phone: editPhone.trim() || null,
+            role: editRole,
+            uplineId: editUplineId || undefined,
+            accountStatus: editStatus,
+          };
+
       const res = await fetch(`/api/admin/users/${editingUser.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          role: editRole,
-          uplineId: editUplineId || undefined,
-          accountStatus: editStatus,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Gagal memperbarui user");
         return;
       }
+      const updatedName = editFullName.trim() || editingUser.fullName;
       setEditingUser(null);
-      showToast(`Hierarki & status ${editingUser.fullName} berhasil diperbarui.`);
+      showToast(`Profil & hierarki ${updatedName} berhasil diperbarui.`);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("pgos:profile-updated"));
+      }
       await fetchAdminData();
     } finally {
       setBusyId(null);
@@ -445,6 +461,8 @@ export default function OwnerAdminPage() {
 
   function openEditModal(u: AdminUserRow) {
     setEditingUser(u);
+    setEditFullName(u.fullName);
+    setEditPhone(u.phone ?? "");
     setEditUplineId(u.upline?.id ?? eligibleLeaders.find((l) => l.id !== u.id)?.id ?? "");
     setEditRole(getPrimaryBusinessRole(u.roles));
     setEditStatus(u.accountStatus === "SUSPENDED" ? "SUSPENDED" : "ACTIVE");
@@ -476,15 +494,13 @@ export default function OwnerAdminPage() {
               {node.email} · {children.length} downline langsung
             </div>
           </div>
-          {!node.roles.includes("PLATFORM_ADMIN") && (
-            <button
-              type="button"
-              onClick={() => openEditModal(node)}
-              className="text-xs px-2.5 py-1 rounded-md border border-slate-300 hover:bg-slate-50 text-slate-700 flex items-center gap-1"
-            >
-              <Edit3 className="w-3.5 h-3.5" /> Atur
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => openEditModal(node)}
+            className="text-xs px-2.5 py-1 rounded-md border border-slate-300 hover:bg-slate-50 text-slate-700 flex items-center gap-1"
+          >
+            <Edit3 className="w-3.5 h-3.5" /> Atur
+          </button>
         </div>
         {children.map((child) => renderTreeNode(child, depth + 1, nextVisited))}
       </div>
@@ -515,6 +531,19 @@ export default function OwnerAdminPage() {
             Kontrol penuh persetujuan user baru, penetapan Leader/Upline, dan struktur jaringan.
           </p>
         </div>
+        {users.find((u) => u.roles.includes("PLATFORM_ADMIN")) && (
+          <button
+            type="button"
+            onClick={() => {
+              const ownerRow = users.find((u) => u.roles.includes("PLATFORM_ADMIN"));
+              if (ownerRow) openEditModal(ownerRow);
+            }}
+            className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium flex items-center gap-1.5"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            Edit Nama Tampil Owner
+          </button>
+        )}
       </div>
 
       {toast && (
@@ -1241,7 +1270,7 @@ export default function OwnerAdminPage() {
         </div>
       )}
 
-      {/* EDIT UPLINE / ROLE / STATUS MODAL */}
+      {/* EDIT PROFILE / UPLINE / ROLE / STATUS MODAL */}
       {editingUser && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <form
@@ -1250,62 +1279,95 @@ export default function OwnerAdminPage() {
           >
             <div>
               <h3 className="text-base font-semibold text-slate-900">
-                Atur Hierarki &amp; Status User
+                {editingUser.roles.includes("PLATFORM_ADMIN")
+                  ? "Edit Profil Tampil Owner"
+                  : "Atur Profil, Hierarki & Status User"}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                {editingUser.fullName} ({editingUser.email})
+                Email login tetap: <strong>{editingUser.email}</strong>
               </p>
             </div>
 
-            {!editingUser.roles.includes("PLATFORM_ADMIN") && (
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Leader / Upline Langsung
-                </label>
-                <select
-                  value={editUplineId}
-                  onChange={(e) => setEditUplineId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  <option value="">-- Pilih Leader / Upline --</option>
-                  {eligibleLeaders
-                    .filter((l) => l.id !== editingUser.id)
-                    .map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.fullName} ({l.roles.map(roleLabel).join(", ")})
-                      </option>
-                    ))}
-                </select>
-              </div>
-            )}
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Nama Lengkap (Ditampilkan ke Tim sebagai Nama Leader)
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={editFullName}
+                onChange={(e) => setEditFullName(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Role Bisnis</label>
-              <select
-                value={editRole}
-                onChange={(e) => setEditRole(e.target.value as BusinessRole)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              >
-                {ROLE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                No. WhatsApp / HP (Opsional)
+              </label>
+              <input
+                type="tel"
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                placeholder="0812xxxxxxxx"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
             </div>
 
             {!editingUser.roles.includes("PLATFORM_ADMIN") && (
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Status Akun</label>
-                <select
-                  value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as "ACTIVE" | "SUSPENDED")}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  <option value="ACTIVE">Aktif</option>
-                  <option value="SUSPENDED">Nonaktifkan (Suspend)</option>
-                </select>
-              </div>
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Leader / Upline Langsung
+                  </label>
+                  <select
+                    value={editUplineId}
+                    onChange={(e) => setEditUplineId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="">-- Pilih Leader / Upline --</option>
+                    {eligibleLeaders
+                      .filter((l) => l.id !== editingUser.id)
+                      .map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.fullName} ({l.roles.map(roleLabel).join(", ")})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Role Bisnis
+                  </label>
+                  <select
+                    value={editRole}
+                    onChange={(e) => setEditRole(e.target.value as BusinessRole)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    {ROLE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Status Akun
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as "ACTIVE" | "SUSPENDED")}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="ACTIVE">Aktif</option>
+                    <option value="SUSPENDED">Nonaktifkan (Suspend)</option>
+                  </select>
+                </div>
+              </>
             )}
 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">

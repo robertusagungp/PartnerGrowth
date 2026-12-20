@@ -10,6 +10,7 @@ export async function GET() {
   }
 
   let roles = [...actor.roles];
+  let fullName = actor.fullName;
 
   // Optional env-based Owner auto-grant (if OWNER_EMAIL is configured in Vercel/env)
   const configuredOwnerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
@@ -33,6 +34,17 @@ export async function GET() {
 
   const isLeaderEligible = roles.some((r) => LEADER_ELIGIBLE_ROLES.includes(r));
   const isOwner = roles.includes("PLATFORM_ADMIN");
+
+  // Ensure default placeholder Owner/Admin name is updated to Robertus Agung Pradana
+  const lowerName = fullName.trim().toLowerCase();
+  if (isOwner && (lowerName.includes("admin") || lowerName.includes("owner"))) {
+    const updatedOwner = await prisma.user.update({
+      where: { id: actor.userId },
+      data: { fullName: "Robertus Agung Pradana" },
+      select: { fullName: true },
+    });
+    fullName = updatedOwner.fullName;
+  }
 
   const [profile, partnerProfile, uplineEdge, adminCount, referralCode, pendingApprovalCount] =
     await Promise.all([
@@ -71,7 +83,7 @@ export async function GET() {
     user: {
       id: actor.userId,
       email: actor.email,
-      fullName: actor.fullName,
+      fullName,
       roles,
       referralCode,
       upline: uplineEdge ? { id: uplineEdge.upline.id, fullName: uplineEdge.upline.fullName } : null,

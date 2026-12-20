@@ -59,11 +59,11 @@ async function main() {
   const bpRole = await prisma.role.findUniqueOrThrow({ where: { code: "BUSINESS_PARTNER" } });
   const ownerUser = await prisma.user.upsert({
     where: { email: "owner.demo@partnergrowth.local" },
-    update: {},
+    update: { fullName: "Robertus Agung Pradana" },
     create: {
       email: "owner.demo@partnergrowth.local",
       passwordHash: demoPasswordHash,
-      fullName: "Owner Platform (Demo Admin)",
+      fullName: "Robertus Agung Pradana",
       accountStatus: "ACTIVE",
       referralCode: "PG-OWNER1",
       profile: { create: { onboardingCompleted: true, onboardingStep: 10 } },

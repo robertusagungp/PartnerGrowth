@@ -57,6 +57,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void loadMe();
+    const onProfileUpdated = () => void loadMe();
+    window.addEventListener("pgos:profile-updated", onProfileUpdated);
+    return () => window.removeEventListener("pgos:profile-updated", onProfileUpdated);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
