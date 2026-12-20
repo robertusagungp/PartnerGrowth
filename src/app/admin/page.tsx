@@ -148,10 +148,21 @@ export default function OwnerAdminPage() {
   // Edit user modal state
   const [editingUser, setEditingUser] = useState<AdminUserRow | null>(null);
   const [editFullName, setEditFullName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editNewPassword, setEditNewPassword] = useState("");
   const [editUplineId, setEditUplineId] = useState("");
   const [editRole, setEditRole] = useState<BusinessRole>("PROSPECTIVE_PARTNER");
   const [editStatus, setEditStatus] = useState<"ACTIVE" | "SUSPENDED">("ACTIVE");
+
+  // One-time credential banner shown right after creating user or resetting password
+  const [credentialCard, setCredentialCard] = useState<{
+    title: string;
+    fullName: string;
+    email: string;
+    password: string;
+    uplineName?: string;
+  } | null>(null);
 
   // Direct create user form state
   const [newFullName, setNewFullName] = useState("");
@@ -290,13 +301,35 @@ export default function OwnerAdminPage() {
     }
   }
 
+  function generateRandomPassword(): string {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#";
+    let result = "Pg";
+    const arr = new Uint32Array(8);
+    if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(arr);
+      for (let i = 0; i < arr.length; i++) {
+        result += chars.charAt((arr[i] ?? 0) % chars.length);
+      }
+    } else {
+      for (let i = 0; i < 8; i++) {
+        result += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+    }
+    return result;
+  }
+
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingUser) return;
+    if (editNewPassword.trim() && editNewPassword.trim().length < 8) {
+      setError("Kata sandi baru minimal 8 karakter.");
+      return;
+    }
     setBusyId(editingUser.id);
     setError(null);
     try {
       const isEditingOwner = editingUser.roles.includes("PLATFORM_ADMIN");
+      const trimmedNewPassword = editNewPassword.trim();
       const payload = isEditingOwner
         ? {
             fullName: editFullName.trim(),
@@ -304,7 +337,9 @@ export default function OwnerAdminPage() {
           }
         : {
             fullName: editFullName.trim(),
+            email: editEmail.trim().toLowerCase(),
             phone: editPhone.trim() || null,
+            newPassword: trimmedNewPassword || undefined,
             role: editRole,
             uplineId: editUplineId || undefined,
             accountStatus: editStatus,
@@ -321,8 +356,23 @@ export default function OwnerAdminPage() {
         return;
       }
       const updatedName = editFullName.trim() || editingUser.fullName;
+      const updatedEmail = isEditingOwner ? editingUser.email : editEmail.trim().toLowerCase();
+      const uplineObj = eligibleLeaders.find((l) => l.id === editUplineId);
+
       setEditingUser(null);
+      setEditNewPassword("");
       showToast(`Profil & hierarki ${updatedName} berhasil diperbarui.`);
+
+      if (trimmedNewPassword) {
+        setCredentialCard({
+          title: "Kata Sandi Baru Berhasil Diatur",
+          fullName: updatedName,
+          email: updatedEmail,
+          password: trimmedNewPassword,
+          uplineName: uplineObj?.fullName ?? editingUser.upline?.fullName,
+        });
+      }
+
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("pgos:profile-updated"));
       }
@@ -363,6 +413,13 @@ export default function OwnerAdminPage() {
       showToast(
         `User ${data.user.fullName} berhasil dibuat & langsung aktif di bawah ${data.user.uplineName}.`
       );
+      setCredentialCard({
+        title: "Akun Tim Baru Berhasil Dibuat",
+        fullName: data.user.fullName,
+        email: data.user.email,
+        password: newPassword,
+        uplineName: data.user.uplineName,
+      });
       setNewFullName("");
       setNewEmail("");
       setNewPhone("");
@@ -462,7 +519,9 @@ export default function OwnerAdminPage() {
   function openEditModal(u: AdminUserRow) {
     setEditingUser(u);
     setEditFullName(u.fullName);
+    setEditEmail(u.email);
     setEditPhone(u.phone ?? "");
+    setEditNewPassword("");
     setEditUplineId(u.upline?.id ?? eligibleLeaders.find((l) => l.id !== u.id)?.id ?? "");
     setEditRole(getPrimaryBusinessRole(u.roles));
     setEditStatus(u.accountStatus === "SUSPENDED" ? "SUSPENDED" : "ACTIVE");
@@ -550,6 +609,63 @@ export default function OwnerAdminPage() {
         <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-900 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{toast}</span>
+        </div>
+      )}
+
+      {credentialCard && (
+        <div className="rounded-xl bg-blue-50 border border-blue-200 p-4 space-y-2.5 text-sm">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="font-semibold text-blue-950 flex items-center gap-1.5">
+                <KeyRound className="w-4 h-4 text-blue-700" />
+                {credentialCard.title}
+              </div>
+              <p className="text-xs text-blue-800 mt-0.5">
+                Salin dan kirimkan kredensial ini ke tim Anda sekarang (kata sandi terenkripsi dan
+                tidak bisa ditampilkan ulang setelah kotak ini ditutup).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCredentialCard(null)}
+              className="text-xs text-blue-700 hover:underline shrink-0"
+            >
+              Tutup
+            </button>
+          </div>
+          <div className="bg-white border border-blue-200 rounded-lg p-3 font-mono text-xs text-slate-800 space-y-1">
+            <div>Nama: {credentialCard.fullName}</div>
+            <div>Email Login: {credentialCard.email}</div>
+            <div>Kata Sandi: {credentialCard.password}</div>
+            {credentialCard.uplineName && <div>Leader: {credentialCard.uplineName}</div>}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const origin = typeof window !== "undefined" ? window.location.origin : "";
+              const shareText = [
+                `Halo ${credentialCard.fullName}, akun PartnerGrowth OS Anda sudah siap:`,
+                `Link Login: ${origin}`,
+                `Email: ${credentialCard.email}`,
+                `Kata Sandi: ${credentialCard.password}`,
+                credentialCard.uplineName ? `Leader: ${credentialCard.uplineName}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n");
+              void copyText("cred-card", shareText);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium"
+          >
+            {copiedKey === "cred-card" ? (
+              <>
+                <Check className="w-3.5 h-3.5" /> Kredensial Tersalin!
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" /> Salin Info Login (untuk WA)
+              </>
+            )}
+          </button>
         </div>
       )}
 
@@ -1067,17 +1183,26 @@ export default function OwnerAdminPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Kata Sandi Awal <span className="text-red-600">*</span>
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Kata Sandi Awal <span className="text-red-600">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setNewPassword(generateRandomPassword())}
+                    className="text-[11px] font-medium text-blue-700 hover:underline"
+                  >
+                    Generate Acak
+                  </button>
+                </div>
                 <input
-                  type="password"
+                  type="text"
                   required
                   minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Minimal 8 karakter"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
                 />
               </div>
             </div>
@@ -1275,22 +1400,27 @@ export default function OwnerAdminPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveEdit}
-            className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 space-y-4"
           >
             <div>
               <h3 className="text-base font-semibold text-slate-900">
                 {editingUser.roles.includes("PLATFORM_ADMIN")
                   ? "Edit Profil Tampil Owner"
-                  : "Atur Profil, Hierarki & Status User"}
+                  : "Atur Profil, Email, Password & Hierarki Tim"}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Email login tetap: <strong>{editingUser.email}</strong>
-              </p>
+              {editingUser.roles.includes("PLATFORM_ADMIN") && (
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Email login tetap: <strong>{editingUser.email}</strong>
+                </p>
+              )}
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Nama Lengkap (Ditampilkan ke Tim sebagai Nama Leader)
+                Nama Lengkap{" "}
+                {editingUser.roles.includes("PLATFORM_ADMIN")
+                  ? "(Ditampilkan ke Tim sebagai Nama Leader)"
+                  : ""}
               </label>
               <input
                 type="text"
@@ -1301,6 +1431,22 @@ export default function OwnerAdminPage() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
+
+            {!editingUser.roles.includes("PLATFORM_ADMIN") && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Email Login Tim <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="nama@domain.com"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -1317,6 +1463,33 @@ export default function OwnerAdminPage() {
 
             {!editingUser.roles.includes("PLATFORM_ADMIN") && (
               <>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Reset Kata Sandi (Opsional)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setEditNewPassword(generateRandomPassword())}
+                      className="text-[11px] font-medium text-blue-700 hover:underline"
+                    >
+                      Generate Acak
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    minLength={8}
+                    value={editNewPassword}
+                    onChange={(e) => setEditNewPassword(e.target.value)}
+                    placeholder="Kosongkan jika tidak ingin ubah password"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    Demi keamanan, password lama terenkripsi satu arah dan tidak dapat dilihat. Isi
+                    kolom ini untuk menetapkan password baru bagi tim Anda.
+                  </p>
+                </div>
+
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Leader / Upline Langsung

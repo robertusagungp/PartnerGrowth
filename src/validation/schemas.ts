@@ -45,8 +45,14 @@ export const adminRejectUserSchema = z.object({
 });
 
 export const adminUpdateUserSchema = z.object({
-  fullName: z.string().min(2).max(120).optional(),
+  fullName: z.string().min(2, "Nama lengkap minimal 2 karakter").max(120).optional(),
+  email: z.string().email("Format email tidak valid").max(255).optional(),
   phone: z.string().max(40).optional().nullable(),
+  newPassword: z
+    .string()
+    .min(8, "Kata sandi baru minimal 8 karakter")
+    .max(128)
+    .optional(),
   role: assignableBusinessRoleEnum.optional(),
   uplineId: z.string().uuid().optional().nullable(),
   recruiterId: z.string().uuid().optional().nullable(),

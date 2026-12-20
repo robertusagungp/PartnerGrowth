@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSessionActor } from "@/lib/auth";
+import { getSessionActor, hashPassword } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasRole } from "@/services/authorization";
 import { adminUpdateUserSchema } from "@/validation/schemas";
@@ -50,6 +50,26 @@ export async function PATCH(
       );
     }
 
+    let normalizedEmail: string | undefined;
+    if (parsed.data.email !== undefined) {
+      normalizedEmail = parsed.data.email.trim().toLowerCase();
+      if (normalizedEmail !== target.email.toLowerCase()) {
+        const duplicate = await prisma.user.findFirst({
+          where: {
+            email: normalizedEmail,
+            id: { not: id },
+          },
+          select: { id: true },
+        });
+        if (duplicate) {
+          return NextResponse.json(
+            { error: "Email tersebut sudah digunakan oleh akun lain." },
+            { status: 409 }
+          );
+        }
+      }
+    }
+
     if (parsed.data.uplineId) {
       if (parsed.data.uplineId === id) {
         return NextResponse.json(
@@ -69,15 +89,27 @@ export async function PATCH(
       }
     }
 
+    const nextPasswordHash = parsed.data.newPassword
+      ? await hashPassword(parsed.data.newPassword)
+      : undefined;
+
     await prisma.$transaction(async (tx) => {
       const userData: {
         fullName?: string;
+        email?: string;
+        passwordHash?: string;
         isActive?: boolean;
         accountStatus?: "ACTIVE" | "SUSPENDED";
       } = {};
 
       if (parsed.data.fullName !== undefined) {
         userData.fullName = parsed.data.fullName.trim();
+      }
+      if (normalizedEmail !== undefined && normalizedEmail !== target.email.toLowerCase()) {
+        userData.email = normalizedEmail;
+      }
+      if (nextPasswordHash) {
+        userData.passwordHash = nextPasswordHash;
       }
       if (parsed.data.accountStatus !== undefined) {
         userData.accountStatus = parsed.data.accountStatus;
@@ -113,7 +145,10 @@ export async function PATCH(
         });
       }
 
-      if (parsed.data.accountStatus === "SUSPENDED") {
+      if (
+        parsed.data.accountStatus === "SUSPENDED" ||
+        (nextPasswordHash && id !== actor.userId)
+      ) {
         await tx.session.updateMany({
           where: { userId: id, revokedAt: null },
           data: { revokedAt: new Date() },
@@ -130,13 +165,19 @@ export async function PATCH(
       resourceId: id,
       outcome: "SUCCESS",
       context: {
+        emailChanged: Boolean(normalizedEmail && normalizedEmail !== target.email.toLowerCase()),
+        passwordReset: Boolean(nextPasswordHash),
         role: parsed.data.role,
         uplineId: parsed.data.uplineId,
         accountStatus: parsed.data.accountStatus,
       },
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({
+      ok: true,
+      email: normalizedEmail ?? target.email,
+      passwordReset: Boolean(nextPasswordHash),
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Gagal memperbarui user";
     console.error("[AdminUpdateUserError]", err);

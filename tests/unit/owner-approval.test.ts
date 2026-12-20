@@ -4,6 +4,7 @@ import {
   adminCreateUserSchema,
   adminApproveUserSchema,
   adminRejectUserSchema,
+  adminUpdateUserSchema,
   leaderNominateUserSchema,
 } from "@/validation/schemas";
 import {
@@ -85,6 +86,26 @@ describe("Owner Approval & Mandatory Leader/Upline Validation", () => {
         email: "siti@example.com",
         password: "Password123!",
         intendedRole: "PROSPECTIVE_PARTNER",
+      }).success
+    ).toBe(true);
+
+    expect(
+      adminUpdateUserSchema.safeParse({
+        email: "not-an-email",
+      }).success
+    ).toBe(false);
+
+    expect(
+      adminUpdateUserSchema.safeParse({
+        email: "tim.baru@example.com",
+        newPassword: "123",
+      }).success
+    ).toBe(false);
+
+    expect(
+      adminUpdateUserSchema.safeParse({
+        email: "tim.baru@example.com",
+        newPassword: "PasswordBaru123!",
       }).success
     ).toBe(true);
   });
