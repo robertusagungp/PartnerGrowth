@@ -94,29 +94,31 @@ export default function FnaCalculatorPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold text-slate-900">
-              Kalkulator Kebutuhan Proteksi (FNA)
-            </h1>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 font-medium">
+      <div className="relative overflow-hidden rounded-2xl bg-hero-gradient text-white p-6 shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full bg-white/15 ring-1 ring-white/25 text-sky-100 font-semibold">
+              <ShieldCheck className="w-3.5 h-3.5 text-sky-300" />
               Tervalidasi RIPLAY
             </span>
           </div>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Hitung gap proteksi nasabah dan cocokkan langsung dengan syarat usia masuk &amp; ketentuan RIPLAY produk Allianz.
+          <h1 className="text-2xl font-extrabold tracking-tight">
+            Kalkulator Kebutuhan Proteksi (FNA)
+          </h1>
+          <p className="text-sm text-blue-100/85 max-w-2xl">
+            Hitung gap proteksi nasabah dan cocokkan langsung dengan syarat usia masuk &amp;
+            ketentuan RIPLAY produk Allianz.
           </p>
         </div>
 
         <button
           type="button"
           onClick={handleCopySummary}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white self-start"
+          className="inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2.5 rounded-xl bg-white text-[#003781] hover:bg-blue-50 shadow-sm self-start sm:self-center shrink-0 transition"
         >
           {copied ? (
             <>
-              <Check className="w-3.5 h-3.5" />
+              <Check className="w-3.5 h-3.5 text-emerald-600" />
               Ringkasan FNA Tersalin
             </>
           ) : (
